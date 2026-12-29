@@ -1,0 +1,81 @@
+//@version=6
+strategy("Mag 7 #2 - Supertrend Confluence (v6)", overlay=true,
+     initial_capital=10000,
+     default_qty_type=strategy.percent_of_equity,
+     default_qty_value=100,
+     commission_type=strategy.commission.percent,
+     commission_value=0.05,
+     slippage=1,
+     pyramiding=0)
+
+// --- Inputs ---
+i_startDate  = input.time(timestamp("01 Jan 2020 00:00 +0000"), "Backtest Start Date", group="Backtest Window")
+i_emaLen     = input.int(200, "Macro EMA Filter", minval=20, group="Trend")
+i_stFactor   = input.float(3.0, "Supertrend Factor", minval=1.0, step=0.1, group="Supertrend")
+i_stPeriod   = input.int(10, "Supertrend ATR Period", minval=2, group="Supertrend")
+i_rsiLen     = input.int(14, "RSI Length", minval=2, group="Momentum")
+i_rsiMinLong = input.float(50.0, "RSI Min (Long)", minval=30.0, maxval=70.0, group="Momentum")
+i_macdFast   = input.int(12, "MACD Fast", minval=2, group="Momentum")
+i_macdSlow   = input.int(26, "MACD Slow", minval=5, group="Momentum")
+i_macdSig    = input.int(9, "MACD Signal", minval=2, group="Momentum")
+i_atrLen     = input.int(14, "ATR Length", minval=2, group="Risk Management")
+i_slMult     = input.float(2.5, "Stop Loss ATR Mult", minval=0.5, step=0.25, group="Risk Management")
+i_useTP      = input.bool(false, "Use Fixed ATR Take Profit", group="Risk Management")
+i_tpMult     = input.float(5.0, "Take Profit ATR Mult", minval=1.0, step=0.5, group="Risk Management")
+i_allowShort = input.bool(false, "Enable Short Trades", group="Direction")
+
+// --- Indicators ---
+emaVal = ta.ema(close, i_emaLen)
+[stVal, stDir] = ta.supertrend(i_stFactor, i_stPeriod)
+rsiVal = ta.rsi(close, i_rsiLen)
+[_, _, macdHist] = ta.macd(close, i_macdFast, i_macdSlow, i_macdSig)
+atrVal = ta.atr(i_atrLen)
+
+// --- Confluence Conditions (non-repainting) ---
+inWindow      = time >= i_startDate
+bullState     = close > emaVal and stDir < 0 and rsiVal > i_rsiMinLong and macdHist > 0
+bearState     = close < emaVal and stDir > 0 and rsiVal < (100.0 - i_rsiMinLong) and macdHist < 0
+strongBuy     = inWindow and barstate.isconfirmed and bullState and not bullState[1]
+strongSell    = inWindow and barstate.isconfirmed and ((stDir > 0 and stDir[1] < 0) or (bearState and not bearState[1]))
+
+// --- Orders ---
+var float stopPrice = na
+var float tpPrice   = na
+
+if strongBuy and strategy.position_size == 0
+    stopPrice := close - atrVal * i_slMult
+    tpPrice   := i_useTP ? close + atrVal * i_tpMult : na
+    string buyMsg = "STRONG BUY [Mag 7 #2 Supertrend Confluence] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | RSI=" + str.tostring(rsiVal, "#.1") + " | MACD_H=" + str.tostring(macdHist, "#.2")
+    strategy.entry("Long", strategy.long, alert_message=buyMsg)
+    alert(buyMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size > 0
+    float trail = close - atrVal * i_slMult
+    stopPrice := na(stopPrice) ? trail : math.max(stopPrice, trail)
+    string exitMsg = "STRONG SELL/EXIT [Mag 7 #2 Supertrend Confluence] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.exit("Exit Long", "Long", stop=stopPrice, limit=tpPrice, alert_message=exitMsg)
+    if strongSell
+        strategy.close("Long", comment="Trend Flip", alert_message=exitMsg)
+        alert(exitMsg, alert.freq_once_per_bar_close)
+else if strategy.position_size == 0
+    stopPrice := na
+    tpPrice   := na
+
+if i_allowShort and inWindow and barstate.isconfirmed and bearState and not bearState[1] and strategy.position_size == 0
+    stopPrice := close + atrVal * i_slMult
+    tpPrice   := i_useTP ? close - atrVal * i_tpMult : na
+    string sMsg = "STRONG SELL SHORT [Mag 7 #2 Supertrend Confluence] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.entry("Short", strategy.short, alert_message=sMsg)
+    alert(sMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size < 0 and stDir < 0 and barstate.isconfirmed
+    strategy.close("Short", comment="Short Flip Exit", alert_message="COVER SHORT [Mag 7 #2 Supertrend Confluence] " + syminfo.ticker)
+
+// --- Plots ---
+plot(emaVal, "EMA 200", color=color.new(color.blue, 0), linewidth=2)
+plot(stVal, "Supertrend", color=stDir < 0 ? color.new(color.green, 0) : color.new(color.red, 0), linewidth=2)
+
+plotshape(strongBuy, title="Strong Buy", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.teal, 0), textcolor=color.white, text="STRONG\nBUY", size=size.small)
+plotshape(strongSell and strategy.position_size > 0, title="Strong Sell", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.maroon, 0), textcolor=color.white, text="STRONG\nSELL", size=size.small)
