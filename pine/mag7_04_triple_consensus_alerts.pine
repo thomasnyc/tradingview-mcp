@@ -1,0 +1,127 @@
+//@version=6
+indicator("Mag 7 Triple Consensus + Alerts (v6)", overlay=true, max_labels_count=500)
+
+// --- Inputs ---
+i_minConsensus = input.int(2, "Min Strategies Agreeing (1-3)", minval=1, maxval=3, group="Consensus")
+i_cooldownBars = input.int(8, "Min Bars Between Same-Direction Alerts", minval=1, maxval=50, group="Consensus")
+i_emaFast      = input.int(50, "EMA Fast", minval=5, group="Engine 1: EMA Pullback")
+i_emaSlow      = input.int(200, "EMA Slow (Macro)", minval=20, group="Engine 1: EMA Pullback")
+i_rsiLen       = input.int(14, "RSI Length", minval=2, group="Shared Indicators")
+i_rsiDip       = input.float(40.0, "RSI Pullback Level", minval=15.0, maxval=55.0, group="Engine 1: EMA Pullback")
+i_stFactor     = input.float(3.0, "Supertrend Factor", minval=1.0, step=0.1, group="Engine 2: Supertrend Confluence")
+i_stPeriod     = input.int(10, "Supertrend Period", minval=2, group="Engine 2: Supertrend Confluence")
+i_bbLen        = input.int(20, "BB Length", minval=5, group="Engine 3: BB + RSI")
+i_bbMult       = input.float(2.0, "BB StdDev", minval=0.5, step=0.1, group="Engine 3: BB + RSI")
+i_showTable    = input.bool(true, "Show Consensus Dashboard", group="Display")
+i_tablePos     = input.string("Bottom Right", "Dashboard Position", options=["Bottom Right", "Bottom Left", "Top Right", "Top Left"], group="Display")
+
+// --- Core Indicators ---
+ema50  = ta.ema(close, i_emaFast)
+ema200 = ta.ema(close, i_emaSlow)
+rsiVal = ta.rsi(close, i_rsiLen)
+atrVal = ta.atr(14)
+[stVal, stDir] = ta.supertrend(i_stFactor, i_stPeriod)
+[_, _, macdHist] = ta.macd(close, 12, 26, 9)
+basis   = ta.sma(close, i_bbLen)
+dev     = i_bbMult * ta.stdev(close, i_bbLen)
+upperBB = basis + dev
+lowerBB = basis - dev
+volAvg  = ta.sma(volume, 20)
+rsiLowest5 = ta.lowest(rsiVal, 5)
+
+// --- Engine 1: EMA 50/200 Trend + Pullback ---
+e1Bull = close > ema200 and ema50 > ema200 and (rsiLowest5 <= i_rsiDip + 5.0 or rsiVal > 50.0)
+e1Bear = close < ema200 and rsiVal < 48.0
+int s1 = e1Bull ? 1 : e1Bear ? -1 : 0
+
+// --- Engine 2: Supertrend + EMA 200 + RSI + MACD ---
+e2Bull = close > ema200 and stDir < 0 and rsiVal > 50.0 and macdHist > 0
+e2Bear = stDir > 0 and (close < ema200 or (rsiVal < 48.0 and macdHist < 0))
+int s2 = e2Bull ? 1 : e2Bear ? -1 : 0
+
+// --- Engine 3: Bollinger Bands + RSI Regime ---
+e3Bull = close > ema200 and ((close > basis and rsiVal > 52.0) or (low <= lowerBB and close > lowerBB and rsiVal <= 42.0))
+e3Bear = close < basis and rsiVal < 46.0 and (close < ema200 or close < lowerBB or (not na(volAvg) and volume > volAvg))
+int s3 = e3Bull ? 1 : e3Bear ? -1 : 0
+
+int score = s1 + s2 + s3
+
+// --- State-Latched, Non-Spammy Confirmed Signals ---
+var int signalState   = 0   // +1 bullish latched, -1 bearish latched, 0 neutral
+var int lastBuyBar    = -999
+var int lastSellBar   = -999
+var string lastSigTxt = "NONE"
+
+rawBuy  = barstate.isconfirmed and score >= i_minConsensus
+rawSell = barstate.isconfirmed and score <= -i_minConsensus
+
+strongBuy  = rawBuy  and signalState <= 0 and (bar_index - lastBuyBar >= i_cooldownBars)
+strongSell = rawSell and signalState >= 0 and (bar_index - lastSellBar >= i_cooldownBars)
+ultraBuy   = strongBuy and score == 3
+ultraSell  = strongSell and score == -3
+
+if strongBuy
+    signalState := 1
+    lastBuyBar  := bar_index
+    lastSigTxt  := (score == 3 ? "ULTRA BUY" : "BUY") + " @ " + str.tostring(close, "#.2")
+    string msg = (score == 3 ? "ULTRA " : "") + "STRONG BUY (" + str.tostring(score) + "/3) | " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | RSI=" + str.tostring(rsiVal, "#.1") + " | EMA=" + str.tostring(s1) + " ST=" + str.tostring(s2) + " BB=" + str.tostring(s3)
+    alert(msg, alert.freq_once_per_bar_close)
+
+if strongSell
+    signalState := -1
+    lastSellBar := bar_index
+    lastSigTxt  := (score == -3 ? "ULTRA SELL" : "SELL") + " @ " + str.tostring(close, "#.2")
+    string msg = (score == -3 ? "ULTRA " : "") + "STRONG SELL (" + str.tostring(score) + "/3) | " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | RSI=" + str.tostring(rsiVal, "#.1") + " | EMA=" + str.tostring(s1) + " ST=" + str.tostring(s2) + " BB=" + str.tostring(s3)
+    alert(msg, alert.freq_once_per_bar_close)
+
+// Separate alertcondition hooks if user prefers individual alerts
+alertcondition(strongBuy,  title="Strong Buy (2/3+ Consensus)",  message="STRONG BUY consensus triggered on {{ticker}} ({{interval}}) @ {{close}}")
+alertcondition(ultraBuy,   title="Ultra Strong Buy (3/3)",       message="ULTRA STRONG BUY (3/3) triggered on {{ticker}} ({{interval}}) @ {{close}}")
+alertcondition(strongSell, title="Strong Sell (2/3+ Consensus)", message="STRONG SELL consensus triggered on {{ticker}} ({{interval}}) @ {{close}}")
+alertcondition(ultraSell,  title="Ultra Strong Sell (3/3)",      message="ULTRA STRONG SELL (3/3) triggered on {{ticker}} ({{interval}}) @ {{close}}")
+
+// --- Plots ---
+plot(ema50,  "EMA 50",  color=color.new(color.orange, 15), linewidth=1)
+plot(ema200, "EMA 200", color=color.new(color.blue, 0),    linewidth=2)
+plot(stVal,  "Supertrend", color=stDir < 0 ? color.new(#26a69a, 0) : color.new(#ef5350, 0), linewidth=2)
+
+plotshape(strongBuy, title="Strong Buy", style=shape.labelup, location=location.belowbar,
+     color=score == 3 ? color.new(#00c853, 0) : color.new(#26a69a, 5),
+     textcolor=color.white, text="S-BUY", size=size.tiny)
+plotshape(strongSell, title="Strong Sell", style=shape.labeldown, location=location.abovebar,
+     color=score == -3 ? color.new(#d50000, 0) : color.new(#ef5350, 5),
+     textcolor=color.white, text="S-SELL", size=size.tiny)
+
+// --- Compact Live Consensus Dashboard ---
+tblPos = switch i_tablePos
+    "Bottom Left" => position.bottom_left
+    "Top Right"   => position.top_right
+    "Top Left"    => position.top_left
+    =>               position.bottom_right
+
+var table dash = table.new(tblPos, 2, 7, bgcolor=color.new(#131722, 8), border_color=color.new(#363a45, 20), border_width=1)
+
+if barstate.islast and i_showTable
+    string s1Txt = s1 == 1 ? "BULL" : s1 == -1 ? "BEAR" : "WAIT"
+    color  s1Col = s1 == 1 ? #1b5e20 : s1 == -1 ? #b71c1c : #424242
+    string s2Txt = s2 == 1 ? "BULL" : s2 == -1 ? "BEAR" : "WAIT"
+    color  s2Col = s2 == 1 ? #1b5e20 : s2 == -1 ? #b71c1c : #424242
+    string s3Txt = s3 == 1 ? "BULL" : s3 == -1 ? "BEAR" : "WAIT"
+    color  s3Col = s3 == 1 ? #1b5e20 : s3 == -1 ? #b71c1c : #424242
+    string scTxt = score >= 2 ? "STRONG BUY " + str.tostring(score) + "/3" : score <= -2 ? "STRONG SELL " + str.tostring(score) + "/3" : "NEUTRAL " + str.tostring(score) + "/3"
+    color  scCol = score >= 2 ? #00897b : score <= -2 ? #c62828 : #ef6c00
+
+    table.cell(dash, 0, 0, syminfo.ticker + " " + timeframe.period, text_color=color.white, bgcolor=#1e222d, text_size=size.tiny)
+    table.cell(dash, 1, 0, "SIGNAL", text_color=color.white, bgcolor=#1e222d, text_size=size.tiny)
+    table.cell(dash, 0, 1, "EMA Pullback", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 1, s1Txt, text_color=color.white, bgcolor=s1Col, text_size=size.tiny)
+    table.cell(dash, 0, 2, "ST + MACD", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 2, s2Txt, text_color=color.white, bgcolor=s2Col, text_size=size.tiny)
+    table.cell(dash, 0, 3, "BB + RSI", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 3, s3Txt, text_color=color.white, bgcolor=s3Col, text_size=size.tiny)
+    table.cell(dash, 0, 4, "Consensus", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 4, scTxt, text_color=color.white, bgcolor=scCol, text_size=size.tiny)
+    table.cell(dash, 0, 5, "RSI / ATR", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 5, str.tostring(rsiVal, "#.1") + " / " + str.tostring(atrVal, "#.1"), text_color=color.white, text_size=size.tiny)
+    table.cell(dash, 0, 6, "Last Alert", text_color=#d1d4dc, text_size=size.tiny)
+    table.cell(dash, 1, 6, lastSigTxt, text_color=#ffd54f, text_size=size.tiny)
