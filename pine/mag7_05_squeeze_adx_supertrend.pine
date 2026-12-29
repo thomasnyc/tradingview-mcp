@@ -1,0 +1,95 @@
+//@version=6
+strategy("Mag 7 #4 - Squeeze ADX Supertrend (v6)", overlay=true,
+     initial_capital=10000,
+     default_qty_type=strategy.percent_of_equity,
+     default_qty_value=100,
+     commission_type=strategy.commission.percent,
+     commission_value=0.05,
+     slippage=1,
+     pyramiding=0)
+
+// --- Inputs ---
+i_startDate   = input.time(timestamp("01 Jan 2020 00:00 +0000"), "Backtest Start Date", group="Backtest Window")
+i_bbLen       = input.int(20, "BB / KC Length", minval=5, group="Squeeze Momentum")
+i_bbMult      = input.float(2.0, "BB StdDev", minval=0.5, step=0.1, group="Squeeze Momentum")
+i_kcMult      = input.float(1.5, "KC ATR Multiplier", minval=0.5, step=0.1, group="Squeeze Momentum")
+i_sqzLookback = input.int(8, "Bars Since Squeeze On", minval=1, maxval=30, group="Squeeze Momentum")
+i_adxLen      = input.int(14, "ADX / DMI Length", minval=2, group="Trend Strength")
+i_adxMin      = input.float(20.0, "Min ADX Threshold", minval=5.0, maxval=45.0, group="Trend Strength")
+i_stFactor    = input.float(3.0, "Supertrend Factor", minval=1.0, step=0.1, group="Supertrend & Value")
+i_stPeriod    = input.int(10, "Supertrend Period", minval=2, group="Supertrend & Value")
+i_vwmaLen     = input.int(20, "VWMA Value Length", minval=5, group="Supertrend & Value")
+i_useEma200   = input.bool(true, "Require Close > 200 EMA", group="Supertrend & Value")
+i_emaLen      = input.int(200, "Macro EMA Length", minval=20, group="Supertrend & Value")
+i_atrLen      = input.int(14, "ATR Length", minval=2, group="Risk Management")
+i_atrStopMult = input.float(2.5, "ATR Trailing Stop Mult", minval=1.0, step=0.25, group="Risk Management")
+
+// --- Top-Level Series Calculations (no CW10002 warnings) ---
+bbBasis = ta.sma(close, i_bbLen)
+bbDev   = i_bbMult * ta.stdev(close, i_bbLen)
+bbUpper = bbBasis + bbDev
+bbLower = bbBasis - bbDev
+
+kcMa    = ta.sma(close, i_bbLen)
+kcRange = ta.sma(ta.tr(true), i_bbLen) * i_kcMult
+kcUpper = kcMa + kcRange
+kcLower = kcMa - kcRange
+
+sqzOn     = (bbLower > kcLower) and (bbUpper < kcUpper)
+recentSqz = ta.barssince(sqzOn) <= i_sqzLookback
+
+// Squeeze Momentum (LazyBear / Carter linear regression)
+hh    = ta.highest(high, i_bbLen)
+ll    = ta.lowest(low, i_bbLen)
+mid   = math.avg(math.avg(hh, ll), ta.sma(close, i_bbLen))
+mom   = ta.linreg(close - mid, i_bbLen, 0)
+momUp = mom > 0 and mom > nz(mom[1], mom)
+
+[plusDI, minusDI, adxVal] = ta.dmi(i_adxLen, i_adxLen)
+[stVal, stDir]            = ta.supertrend(i_stFactor, i_stPeriod)
+vwmaVal                   = ta.vwma(close, i_vwmaLen)
+ema200                    = ta.ema(close, i_emaLen)
+atrVal                    = ta.atr(i_atrLen)
+
+// --- Entry & Exit Conditions (non-repainting on confirmed daily bar close) ---
+inWindow   = time >= i_startDate
+macroOk    = not i_useEma200 or close > ema200
+trendOk    = adxVal >= i_adxMin and plusDI > minusDI and stDir < 0
+valueOk    = close > vwmaVal
+sqzTrigger = recentSqz and not sqzOn and momUp
+
+strongBuy  = inWindow and barstate.isconfirmed and macroOk and trendOk and valueOk and sqzTrigger and strategy.position_size == 0
+stFlipBear = stDir > 0 and stDir[1] < 0
+strongSell = inWindow and barstate.isconfirmed and strategy.position_size > 0 and (stFlipBear or (i_useEma200 and close < ema200))
+
+// --- Orders & Dynamic Trailing Stop ---
+var float trailStop = na
+
+if strongBuy
+    trailStop := close - atrVal * i_atrStopMult
+    string buyMsg = "STRONG BUY [Mag 7 #4 Squeeze+ADX+ST] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | ADX=" + str.tostring(adxVal, "#.1")
+    strategy.entry("Long", strategy.long, alert_message=buyMsg)
+    alert(buyMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size > 0
+    float candidate = close - atrVal * i_atrStopMult
+    trailStop := na(trailStop) ? candidate : math.max(trailStop, candidate)
+    string exitMsg = "STRONG SELL/EXIT [Mag 7 #4 Squeeze+ADX+ST] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.exit("Trail Exit", "Long", stop=trailStop, alert_message=exitMsg)
+    if strongSell
+        strategy.close("Long", comment="ST/Macro Flip", alert_message=exitMsg)
+        alert(exitMsg, alert.freq_once_per_bar_close)
+else
+    trailStop := na
+
+// --- Visuals ---
+plot(ema200, "EMA 200", color=color.new(color.blue, 0), linewidth=2)
+plot(vwmaVal, "VWMA 20", color=color.new(color.orange, 20), linewidth=1)
+plot(stVal, "Supertrend", color=stDir < 0 ? color.new(#26a69a, 0) : color.new(#ef5350, 0), linewidth=2)
+plot(strategy.position_size > 0 ? trailStop : na, "ATR Trail Stop", color=color.new(color.red, 10), style=plot.style_linebr, linewidth=1)
+bgcolor(sqzOn ? color.new(color.yellow, 92) : na, title="Squeeze On")
+
+plotshape(strongBuy, title="Strong Buy", style=shape.labelup, location=location.belowbar,
+     color=color.new(#00c853, 0), textcolor=color.white, text="SQZ\nBUY", size=size.small)
+plotshape(strongSell, title="Strong Sell", style=shape.labeldown, location=location.abovebar,
+     color=color.new(#d50000, 0), textcolor=color.white, text="EXIT", size=size.small)
