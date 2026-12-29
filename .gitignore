@@ -1,0 +1,4 @@
+# Ignore local generated reports (keep directory tracked via .gitkeep) and OS clutter
+.DS_Store
+reports/*
+!reports/.gitkeep
