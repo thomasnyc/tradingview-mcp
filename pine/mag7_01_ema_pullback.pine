@@ -1,0 +1,82 @@
+//@version=6
+strategy("Mag 7 #1 - EMA Pullback (v6)", overlay=true,
+     initial_capital=10000,
+     default_qty_type=strategy.percent_of_equity,
+     default_qty_value=100,
+     commission_type=strategy.commission.percent,
+     commission_value=0.05,
+     slippage=1,
+     pyramiding=0)
+
+// --- Inputs ---
+i_startDate   = input.time(timestamp("01 Jan 2020 00:00 +0000"), "Backtest Start Date", group="Backtest Window")
+i_emaFastLen  = input.int(50, "Medium Trend EMA", minval=5, group="Trend Filter")
+i_emaSlowLen  = input.int(200, "Macro Trend EMA", minval=20, group="Trend Filter")
+i_rsiLen      = input.int(14, "RSI Length", minval=2, group="Pullback Signal")
+i_rsiDip      = input.float(40.0, "RSI Pullback Oversold Zone", minval=10.0, maxval=60.0, group="Pullback Signal")
+i_dipLookback = input.int(5, "Bars Since RSI Dip", minval=1, maxval=20, group="Pullback Signal")
+i_rsiExit     = input.float(78.0, "RSI Overbought Exit Level", minval=60.0, maxval=95.0, group="Exits")
+i_useRsiExit  = input.bool(false, "Exit on RSI Overbought Crossdown", group="Exits")
+i_atrLen      = input.int(14, "ATR Length", minval=2, group="Risk Management")
+i_atrStopMult = input.float(3.0, "ATR Trailing Stop Multiplier", minval=1.0, step=0.25, group="Risk Management")
+i_allowShort  = input.bool(false, "Enable Short Trades (Breakdown)", group="Direction")
+
+// --- Indicators ---
+emaFast = ta.ema(close, i_emaFastLen)
+emaSlow = ta.ema(close, i_emaSlowLen)
+rsiVal  = ta.rsi(close, i_rsiLen)
+atrVal  = ta.atr(i_atrLen)
+
+// --- Regime & Signals (non-repainting on confirmed bars) ---
+inWindow    = time >= i_startDate
+bullMacro   = close > emaSlow and emaFast > emaSlow
+bearMacro   = close < emaSlow and emaFast < emaSlow
+recentDip   = ta.lowest(rsiVal, i_dipLookback) <= i_rsiDip
+rsiRecover  = ta.crossover(rsiVal, i_rsiDip) or (recentDip and rsiVal > rsiVal[1] and close > open and close > close[1])
+rsiOverHeat = ta.crossunder(rsiVal, i_rsiExit)
+
+crossBelowMacro = ta.crossunder(close, emaSlow)
+crossAboveMacro = ta.crossover(close, emaSlow)
+crossUnderRsi45 = ta.crossunder(rsiVal, 45.0)
+
+strongBuy  = inWindow and barstate.isconfirmed and bullMacro and rsiRecover and strategy.position_size == 0
+strongSell = inWindow and barstate.isconfirmed and (crossBelowMacro or (i_useRsiExit and rsiOverHeat))
+shortEntry = i_allowShort and inWindow and barstate.isconfirmed and bearMacro and crossUnderRsi45 and strategy.position_size == 0
+
+// --- Trailing Stop Tracking ---
+var float trailStop = na
+
+if strongBuy
+    trailStop := close - atrVal * i_atrStopMult
+    string buyMsg = "STRONG BUY [Mag 7 #1 EMA Pullback] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | RSI=" + str.tostring(rsiVal, "#.1")
+    strategy.entry("Long", strategy.long, alert_message=buyMsg)
+    alert(buyMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size > 0
+    float candidate = close - atrVal * i_atrStopMult
+    trailStop := na(trailStop) ? candidate : math.max(trailStop, candidate)
+    string exitMsg = "STRONG SELL/EXIT [Mag 7 #1 EMA Pullback] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.exit("Trail Exit", "Long", stop=trailStop, alert_message=exitMsg)
+    if strongSell
+        strategy.close("Long", comment="Macro/RSI Exit", alert_message=exitMsg)
+        alert(exitMsg, alert.freq_once_per_bar_close)
+else
+    trailStop := na
+
+if shortEntry
+    string sMsg = "STRONG SELL SHORT [Mag 7 #1 EMA Pullback] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.entry("Short", strategy.short, alert_message=sMsg)
+    alert(sMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size < 0 and crossAboveMacro and barstate.isconfirmed
+    strategy.close("Short", comment="Short Cover", alert_message="COVER SHORT [Mag 7 #1 EMA Pullback] " + syminfo.ticker)
+
+// --- Plots ---
+plot(emaFast, "EMA 50", color=color.new(color.orange, 0), linewidth=2)
+plot(emaSlow, "EMA 200", color=color.new(color.blue, 0), linewidth=2)
+plot(strategy.position_size > 0 ? trailStop : na, "ATR Trail Stop", color=color.new(color.red, 10), style=plot.style_linebr, linewidth=1)
+
+plotshape(strongBuy, title="Strong Buy", style=shape.labelup, location=location.belowbar,
+     color=color.new(color.green, 0), textcolor=color.white, text="STRONG\nBUY", size=size.small)
+plotshape(strategy.position_size > 0 and strongSell, title="Strong Sell Exit", style=shape.labeldown, location=location.abovebar,
+     color=color.new(color.red, 0), textcolor=color.white, text="STRONG\nSELL", size=size.small)
