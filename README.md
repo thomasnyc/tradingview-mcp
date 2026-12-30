@@ -227,7 +227,24 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
 - **Whipsaw / Choppy Regimes**: Trend-following indicators (`Supertrend`, `MACD`, `EMA`) underperform in sideways, range-bound markets (as seen on `TSLA` `1D` where high volatility chop compressed Profit Factor near `1.0`).
 - **Repainting Safeguard**: All 4 scripts enforce `barstate.isconfirmed` before firing alerts or plotting signals so historical markers match real-time bar-close execution. If you modify the scripts to fire intrabar (`alert.freq_once_per_bar`), signals can appear and disappear before the daily close.
 
-### 2. TradingView Plan & Account Constraints (Essential Plan)
+### 2. TradingView Plan & Account Constraints (Free & Essential)
+
+#### Running on the TradingView Free (Basic) Plan
+Most of this project **works on TradingView Free**:
+
+| Feature | Works on Free? | Free Plan Limit | How to Run It on Free |
+| --- | :---: | --- | --- |
+| **Python MCP Server (`server.py`)** | **Yes** | No limit | Works identically over local CDP (`127.0.0.1:9222`). |
+| **All 5 Pine Script v6 Strategies** | **Yes** | 2 indicators/chart | `Mag 7 Triple Consensus + Alerts (v6)` uses only **1 slot**, leaving 1 slot free. |
+| **Real `1D` Strategy Backtests** | **Yes** | Standard bar history | Run one strategy at a time on a single pane. |
+| **4x-Daily Buy/Sell & Risk Reports** | **Yes** | No limit | `tv_watchlist_report` scans symbols sequentially on 1 chart — unlimited stocks. |
+| **Saved Layouts & Split Panes** | Partial | **1 layout, 1 chart/tab** | Use a single-pane layout instead of a 2-pane split view. |
+| **Watchlists** | Partial | **1 custom watchlist** | Combine all tracked tickers into that single list. |
+| **Native TradingView Alerts** | **Limited** | Very few active alerts | Cannot hold all 7 Mag 7 native alerts at once — rely on the **4x-daily Python report** instead. |
+
+*(Without a TradingView account at all, the same strategies and reports can be implemented locally in Python using `yfinance` + `pandas`.)*
+
+#### Essential Plan Constraints
 - **Alert Expiration (~30 Days)**: On TradingView Essential, technical alerts cannot be open-ended—they expire after roughly 1 month (current batch expires **January 29, 2027**). Once expired, they stop firing silently until renewed in the Alerts sidebar.
 - **20 Technical Alert Cap & No Watchlist Alerts**: Watchlist-wide alerts require TradingView Premium. If you switch from unified `alert()` calls (1 alert/stock) to separate buy/sell alerts per strategy (`7 stocks × 3 strategies × 2 = 42`), you will hit the 20-alert cap. Keep unified `Any alert() function call` alerts to stay at 7/20 slots.
 - **5 Active Saved Layout Cap**: Essential limits active saved layouts to 5 (plus 2 charts per tab and 5 indicators per chart). Overwriting or deleting a saved layout is irreversible—always export Pine code locally and confirm before replacing any layout.
@@ -235,7 +252,7 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
 
 ### 3. Technical, Security & CDP Automation Risks
 - **Local Debug Port Security (`127.0.0.1:9222`)**: Anyone able to reach the CDP port has full control over the logged-in TradingView Electron session (including cookies, private scripts, alerts, and any connected brokerage panel).
-  - `cdp_client.rb` explicitly rejects non-loopback hosts (`127.0.0.1`, `localhost`, `::1` only).
+  - `cdp_client.py` explicitly rejects non-loopback hosts (`127.0.0.1`, `localhost`, `::1` only).
   - `launch_tradingview.sh` and `tv_launch` always bind `--remote-debugging-address=127.0.0.1`. **Never** expose port `9222` to `0.0.0.0` or untrusted local processes, and disconnect live brokerage accounts when testing automation scripts.
 - **TradingView Desktop Auto-Updates**: TradingView Desktop updates automatically in the background (e.g., `2.14.0` → `4.0.0` during setup) and uses undocumented internal APIs (`window.TradingViewApi`, `pineEditorApi()`, `reportData()`) and obfuscated CSS classes. Minor updates can break DOM selectors; use `tv_screenshot` and `tv_evaluate_js` to inspect and update selectors when needed.
 - **UI Modal & Coordinate Collisions**:
