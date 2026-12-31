@@ -101,15 +101,15 @@ def calc_supertrend(df: pd.DataFrame, factor: float = 3.0, period: int = 10) -> 
     return pd.Series(st, index=df.index), pd.Series(direction, index=df.index)
 
 
-def analyze_symbol(sym: str) -> dict[str, Any]:
+def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     df = yf.download(sym, period="18mo", interval="1d", progress=False, auto_adjust=False)
     if df is None or df.empty:
-        return {"symbol": sym, "error": "No data returned"}
+        return {"symbol": sym, "error": "No data returned"}, None
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
     if len(df) < 55:
-        return {"symbol": sym, "error": f"Insufficient bars ({len(df)})"}
+        return {"symbol": sym, "error": f"Insufficient bars ({len(df)})"}, None
 
     close = df["Close"]
     vol = df["Volume"].fillna(0)
@@ -223,6 +223,15 @@ def analyze_symbol(sym: str) -> dict[str, Any]:
         "suggested_atr_stop": round(c - 2.5 * a, 2),
         "support_20d": round(support_20d, 2),
         "resistance_20d": round(resist_20d, 2),
+    }, {
+        "df": df,
+        "ema50": ema50,
+        "ema200": ema200,
+        "upper_bb": upper_bb,
+        "lower_bb": lower_bb,
+        "st_val": st_val,
+        "st_dir": st_dir,
+        "rsi": rsi,
     }
 
 
@@ -287,9 +296,32 @@ def post_discord(markdown: str) -> None:
 
 
 def main() -> None:
+    from chart_renderer import render_ticker_chart
+
     selected = sys.argv[1:] or None
     names, tickers = load_tickers(selected)
-    stocks = [analyze_symbol(sym) for sym in tickers]
+    stocks: list[dict[str, Any]] = []
+    charts_dir = REPO_ROOT / "reports" / "charts"
+
+    for sym in tickers:
+        info, series = analyze_symbol(sym)
+        if series is not None:
+            chart_file = render_ticker_chart(
+                sym=sym,
+                df=series["df"],
+                ema50=series["ema50"],
+                ema200=series["ema200"],
+                upper_bb=series["upper_bb"],
+                lower_bb=series["lower_bb"],
+                st_val=series["st_val"],
+                st_dir=series["st_dir"],
+                rsi=series["rsi"],
+                info=info,
+                out_path=charts_dir / f"{sym}.png",
+            )
+            if chart_file is not None:
+                info["chart_path"] = str(chart_file)
+        stocks.append(info)
 
     now = datetime.now().astimezone()
     md = build_markdown(names, stocks, now)
