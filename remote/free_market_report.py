@@ -296,6 +296,12 @@ def analyze_symbol(
     last_sig = signals[-1] if signals else None
     last_sig_str = f"{last_sig['strength']} @ ${last_sig['price']} ({last_sig['time_str']})" if last_sig else "None"
 
+    stop_loss = max(0.0, round(c - 2.5 * a, 2))
+    tp1 = round(c + 1.5 * a, 2)
+    tp2 = round(c + 3.0 * a, 2)
+    risk_per_share = max(c - stop_loss, 0.01)
+    rr_tp2 = round((tp2 - c) / risk_per_share, 2)
+
     return {
         "symbol": sym,
         "interval": interval,
@@ -315,7 +321,10 @@ def analyze_symbol(
         "rsi_14": round(r, 1),
         "atr_pct": round(atr_pct, 2),
         "dist_ema200_pct": round(dist_e200, 1),
-        "suggested_atr_stop": max(0.0, round(c - 2.5 * a, 2)),
+        "suggested_atr_stop": stop_loss,
+        "take_profit_1": tp1,
+        "take_profit_2": tp2,
+        "rr_tp2": rr_tp2,
         "support_20d": round(support_20d, 2),
         "resistance_20d": round(resist_20d, 2),
     }, {
@@ -369,20 +378,39 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
     lines.extend(
         [
             "",
+            "## Profit-Taking & Exit Plan (Active BUY Signals)",
+            "",
+            "| Ticker | Entry Price | Advice | Take Profit 1 (1.5x ATR) | Take Profit 2 (3.0x ATR) | Exit / Stop (2.5x ATR) | R:R (to TP2) |",
+            "| --- | ---: | --- | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    buy_stocks = [s for s in valid if "BUY" in str(s.get("advice", "")) and s.get("score", 0) >= 2]
+    if buy_stocks:
+        for s in buy_stocks:
+            lines.append(
+                f"| **`{s['symbol']}`** | ${s['price']} | **{s['advice']}** | "
+                f"${s['take_profit_1']} | ${s['take_profit_2']} | ${s['suggested_atr_stop']} | 1 : {s['rr_tp2']} |"
+            )
+    else:
+        lines.append("| — | — | No active BUY/STRONG BUY setups | — | — | — | — |")
+
+    lines.extend(
+        [
+            "",
             "## Full Watchlist Status & Risk Levels",
             "",
-            "| Ticker | Price | Bar % | Current Advice | Risk | Last Exact Signal (ET) | ATR% | RSI | Stop |",
-            "| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: |",
+            "| Ticker | Price | Bar % | Current Advice | Risk | Last Exact Signal (ET) | TP1 / TP2 | Exit Stop |",
+            "| --- | ---: | ---: | --- | --- | --- | --- | ---: |",
         ]
     )
     for s in stocks:
         if "error" in s:
-            lines.append(f"| `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — | — |")
+            lines.append(f"| `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — |")
             continue
         lines.append(
             f"| `{s['symbol']}` | ${s['price']} | {s['change_pct']:+.2f}% | "
             f"**{s['advice']}** | **{s['risk_level']}** | {s['last_signal']} | "
-            f"{s['atr_pct']}% | {s['rsi_14']} | ${s['suggested_atr_stop']} |"
+            f"${s['take_profit_1']} / ${s['take_profit_2']} | ${s['suggested_atr_stop']} |"
         )
 
     lines.extend(
