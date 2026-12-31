@@ -8,34 +8,56 @@ A **zero-dependency Python 3.12 MCP server** (stdlib only — no pip installs re
 
 ```text
 tradingview-mcp/
-├── server.py                                 # Executable Python 3.12 MCP stdio entry point (JSON-RPC 2.0)
-├── launch_tradingview.sh                     # Launches/restarts TradingView with loopback-only CDP
-├── .gitignore                                # Ignores generated reports/* (keeps reports/.gitkeep) & .DS_Store
-├── tv_mcp/
-│   ├── __init__.py
-│   ├── cdp_client.py                         # Pure-Python HTTP + RFC 6455 WebSocket CDP client (127.0.0.1 only)
-│   ├── mcp_server.py                         # MCP protocol handler (2025-06-18, 2025-03-26, 2024-11-05)
-│   └── tradingview_tools.py                  # 21 TradingView Desktop MCP tools
-├── scripts/
-│   ├── watchlist_scanner.js                  # Fast mainSeries().bars() 3-engine Buy/Sell & Risk scanner
-│   └── generate_watchlist_report.py          # Standalone Python CLI report generator -> reports/
-├── pine/
-│   ├── mag7_01_ema_pullback.pine             # Strategy #1: 50/200 EMA Trend + RSI Pullback + ATR Trail (v6)
-│   ├── mag7_02_supertrend_confluence.pine    # Strategy #2: Supertrend(10,3) + EMA 200 + RSI + MACD (v6)
-│   ├── mag7_03_bb_rsi_regime.pine            # Strategy #3: Bollinger Bands (20,2) + RSI + Volume Regime (v6)
-│   └── mag7_04_triple_consensus_alerts.pine  # Combined Indicator: 3-Engine Consensus + Dashboard + Unified Alerts (v6)
+├── desktop/                                  # Local TradingView Desktop (CDP / MCP) version
+│   ├── server.py                             # Executable Python 3.12 MCP stdio entry point (JSON-RPC 2.0)
+│   ├── launch_tradingview.sh                 # Launches/restarts TradingView with loopback-only CDP
+│   ├── tv_mcp/
+│   │   ├── __init__.py
+│   │   ├── cdp_client.py                     # Pure-Python HTTP + RFC 6455 WebSocket CDP client (127.0.0.1 only)
+│   │   ├── mcp_server.py                     # MCP protocol handler (2025-06-18, 2025-03-26, 2024-11-05)
+│   │   └── tradingview_tools.py              # 21 TradingView Desktop MCP tools
+│   ├── pine/                                 # 5 TradingView Pine Script v6 strategies & indicators
+│   │   ├── mag7_01_ema_pullback.pine
+│   │   ├── mag7_02_supertrend_confluence.pine
+│   │   ├── mag7_03_bb_rsi_regime.pine
+│   │   ├── mag7_04_triple_consensus_alerts.pine
+│   │   └── mag7_05_squeeze_adx_supertrend.pine
+│   ├── scripts/
+│   │   ├── watchlist_scanner.js              # Fast mainSeries().bars() 3-engine Buy/Sell & Risk scanner
+│   │   └── generate_watchlist_report.py      # Local CLI report generator -> reports/
+│   └── tests/
+│       └── test_mcp_and_cdp.py               # unittest suite (mock HTTP/WebSocket CDP + stdio e2e test)
+├── remote/                                   # Cloud / No-Laptop version (GitHub Actions + yfinance)
+│   ├── free_market_report.py                 # Standalone 3-engine Buy/Sell & Risk scanner (no TradingView needed)
+│   ├── requirements.txt                      # yfinance, pandas
+│   └── watchlists.json                       # Configurable Mag 7 Tech + Tech ticker lists
+├── .github/
+│   └── workflows/
+│       └── daily_report.yml                  # Scheduled Mon-Fri 9am/12pm/4pm/9pm ET cloud workflow
 ├── reports/
 │   └── .gitkeep                              # Output folder for dated & latest Markdown stock reports
-├── tests/
-│   └── test_mcp_and_cdp.py                   # unittest suite (mock HTTP/WebSocket CDP + stdio e2e test)
-└── .agents/
-    ├── skills.json                           # Workspace-relative skill manifest for Git portability
-    └── skills/
-        └── tradingview-desktop/
-            ├── SKILL.md                      # Agent operational skill, 4x-daily report guide & risk checklist
-            └── references/
-                └── pine-v6-and-cdp-patterns.md
+├── .agents/
+│   ├── skills.json                           # Workspace-relative skill manifest for Git portability
+│   └── skills/
+│       └── tradingview-desktop/
+│           ├── SKILL.md                      # Agent operational skill, 4x-daily report guide & risk checklist
+│           └── references/
+│               └── pine-v6-and-cdp-patterns.md
+├── .gitignore                                # Ignores generated reports/* (keeps reports/.gitkeep) & .DS_Store
+└── README.md
 ```
+
+## Desktop Version vs. Remote Version
+
+| Feature | `desktop/` (Local TradingView) | `remote/` (Cloud / GitHub Actions) |
+| --- | --- | --- |
+| **Requires Laptop On?** | Yes (runs on your Mac) | **No** (runs 24/7 on GitHub Actions) |
+| **Requires TradingView Account?** | Yes (Free or Essential) | **No** (uses free `yfinance` data) |
+| **Pine Script Compilation & Live Backtests** | **Yes** (real Strategy Tester `reportData`) | No (signals & risk scoring only) |
+| **Live Chart Screenshots & Watchlist Sync** | **Yes** (21 `tv_*` MCP tools) | No |
+| **Native TradingView Push Alerts** | Yes (7/20 on Essential; capped on Free) | Optional Discord webhook (`DISCORD_WEBHOOK_URL`) + Actions artifact |
+| **4x-Daily Buy/Sell & Risk Reports** | `desktop/scripts/generate_watchlist_report.py` | `remote/free_market_report.py` (auto-run via `.github/workflows/daily_report.yml`) |
+| **Python Dependencies** | Zero (stdlib only) | `yfinance`, `pandas` (`remote/requirements.txt`) |
 
 ---
 

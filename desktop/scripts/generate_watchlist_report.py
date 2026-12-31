@@ -26,10 +26,10 @@ def main() -> None:
     report = tools.tv_watchlist_report({"watchlists": watchlists})
 
     now = datetime.now().astimezone()
-    day_dir = REPO_ROOT / "reports" / now.strftime("%Y-%m-%d")
+    day_dir = REPO_ROOT.parent / "reports" / now.strftime("%Y-%m-%d")
     day_dir.mkdir(parents=True, exist_ok=True)
     dated_path = day_dir / f"{now.strftime('%H%M')}_tech_watchlist_report.md"
-    latest_path = REPO_ROOT / "reports" / "latest_report.md"
+    latest_path = REPO_ROOT.parent / "reports" / "latest_report.md"
 
     s_sum = report["summary"]
     lines = [

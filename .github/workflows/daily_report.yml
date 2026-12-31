@@ -1,0 +1,35 @@
+name: Remote Tech Watchlist Report
+
+on:
+  schedule:
+    # Mon-Fri at 9:00 AM, 12:00 PM, 4:00 PM, and 9:00 PM EST (UTC-5).
+    # Adjust hours by -1 during Daylight Saving Time (EDT / UTC-4).
+    - cron: "0 14,17,21,2 * * 1-5"
+  workflow_dispatch:
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install remote scanner dependencies
+        run: pip install -r remote/requirements.txt
+
+      - name: Run free market Buy/Sell & Risk report
+        env:
+          TZ: America/New_York
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: python remote/free_market_report.py
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tech-watchlist-report
+          path: reports/
