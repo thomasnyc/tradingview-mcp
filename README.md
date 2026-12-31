@@ -8,8 +8,8 @@ A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** th
 
 This project helps you track tech stocks using rules instead of guesswork. It has **two ways to run**:
 
-1. **`remote/` (Easiest — No Laptop or TradingView Account Needed):** Runs automatically in the cloud on **GitHub Actions** using free Yahoo Finance data (`yfinance`). Four times every weekday, it checks your watchlist and generates a Buy/Sell & Risk report (optionally posted to **Discord**).
-2. **`desktop/` (Full Power — Uses TradingView Desktop on Mac):** Connects an AI assistant (**Antigravity**) directly to your local **TradingView Desktop** app over a secure local port (`127.0.0.1:9222`). It can read live charts, take screenshots, save/compile **Pine Script v6** strategies, run real **Strategy Tester** backtests, manage watchlists, and inspect alerts.
+1. **`remote/` (Default — Antigravity Remote / Mobile Friendly, No TradingView Needed):** Runs `remote/free_market_report.py` + `remote/chart_renderer.py` using free Yahoo Finance data (`yfinance`). Four times every weekday (**9am, 12pm, 4pm, 9pm ET**), it generates a Buy/Sell & Risk report **plus dark TradingView-style PNG candlestick charts** directly inside **one rolling Antigravity conversation** so you can review everything on your phone.
+2. **`desktop/` (Optional — Local TradingView Desktop on Mac):** Connects Antigravity directly to your local **TradingView Desktop** app over a secure local port (`127.0.0.1:9222`). It can read live charts, take screenshots, save/compile **Pine Script v6** strategies, run real **Strategy Tester** backtests, manage watchlists, and inspect alerts.
 
 > **Safety Rule Included:** [AGENTS.md](./AGENTS.md) and `.agents/rules/protect-existing-state.md` explicitly forbid the agent or MCP server from modifying or deleting any existing settings, profile, layouts, watchlists, alerts, Pine scripts, or chats without your confirmation.
 
@@ -37,11 +37,18 @@ flowchart TD
 
 ## Beginner Install Guide (Copy & Paste)
 
-### Option A: Remote Cloud Version (Recommended for Friends — ~2 Minutes)
-1. Click **Fork** on GitHub (`https://github.com/thomasnyc/tradingview-mcp`) to create your own copy.
-2. *(Optional)* Edit `remote/watchlists.json` in GitHub's web editor to add or remove stock tickers.
-3. *(Optional)* To receive reports in Discord, go to **Settings → Secrets and variables → Actions → New repository secret**, name it `DISCORD_WEBHOOK_URL`, and paste your Discord webhook URL.
-4. Go to the **Actions** tab → enable workflows → click **Remote Tech Watchlist Report → Run workflow** to test it immediately!
+### Option A: Remote Antigravity Host (Default — Recommended for Mobile & Friends)
+1. **Clone the repo on your always-on Antigravity host** (or local Mac):
+   ```bash
+   git clone https://github.com/thomasnyc/tradingview-mcp.git
+   cd tradingview-mcp
+   ```
+2. **Test the remote scanner & chart renderer once:**
+   ```bash
+   uv run --with yfinance --with pandas --with matplotlib python3 remote/free_market_report.py
+   ```
+3. *(Optional)* Edit `remote/watchlists.json` to add or remove stock tickers.
+4. **Enable the rolling mobile automation** (**`Tech Watchlist 4x-Daily Buy/Sell & Risk Report`**) in the Antigravity Automations dashboard. Every run (**Mon–Fri 9am, 12pm, 4pm, 9pm ET**) posts the full Buy/Sell & Risk table and dark candlestick charts (`reports/charts/<TICKER>.png`) into one rolling conversation readable on your phone.
 
 ### Option B: Local Desktop Version (Mac + TradingView Desktop — ~5 Minutes)
 1. **Install Python 3.12** (if you don't have it) using `uv`:
