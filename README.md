@@ -1,6 +1,69 @@
 # TradingView Desktop MCP Server & Magnificent 7 Strategy Suite
 
-A **zero-dependency Python 3.12 MCP server** (stdlib only — no pip installs required) connecting Antigravity to the local **TradingView Desktop** macOS app (`/Applications/TradingView.app`, v4.0.0 / Electron 38.2.2) over the **Chrome DevTools Protocol (CDP)**, paired with a complete **Magnificent 7** Pine Script v6 strategy, watchlist, layout, and alert suite.
+A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches top tech stocks (**Mag 7 + Tech**), evaluates **3 complementary trading strategies**, and gives clear **Buy / Hold / Sell & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
+
+---
+
+## Plain-English Summary (Start Here!)
+
+This project helps you track tech stocks using rules instead of guesswork. It has **two ways to run**:
+
+1. **`remote/` (Easiest — No Laptop or TradingView Account Needed):** Runs automatically in the cloud on **GitHub Actions** using free Yahoo Finance data (`yfinance`). Four times every weekday, it checks your watchlist and generates a Buy/Sell & Risk report (optionally posted to **Discord**).
+2. **`desktop/` (Full Power — Uses TradingView Desktop on Mac):** Connects an AI assistant (**Antigravity**) directly to your local **TradingView Desktop** app over a secure local port (`127.0.0.1:9222`). It can read live charts, take screenshots, save/compile **Pine Script v6** strategies, run real **Strategy Tester** backtests, manage watchlists, and inspect alerts.
+
+> **Safety Rule Included:** [AGENTS.md](./AGENTS.md) and `.agents/rules/protect-existing-state.md` explicitly forbid the agent or MCP server from modifying or deleting any existing settings, profile, layouts, watchlists, alerts, Pine scripts, or chats without your confirmation.
+
+---
+
+## How It Works (Flow Diagram)
+
+```mermaid
+flowchart TD
+    Start["Choose How You Want to Run It"]
+    Start -->|"No laptop / No TradingView"| R1["GitHub Actions Schedule<br/>(Mon-Fri: 9am, 12pm, 4pm, 9pm ET)"]
+    R1 --> R2["remote/free_market_report.py<br/>reads remote/watchlists.json"]
+    R2 --> R3["Downloads free 1D bars via yfinance"]
+    R3 --> Score["3-Strategy Consensus (-3 to +3)<br/>+ Risk Level (LOW / MODERATE / HIGH / EXTREME)"]
+    Score --> ROut["Saves reports/YYYY-MM-DD/HHMM_remote_report.md<br/>+ Optional Discord Webhook"]
+
+    Start -->|"Have TradingView Desktop (Mac)"| D1["desktop/launch_tradingview.sh<br/>opens TradingView on 127.0.0.1:9222"]
+    D1 --> D2["desktop/server.py (Python 3.12 MCP)<br/>21 tv_* tools via local CDP"]
+    D2 --> D3["Reads Live Charts, Pine Scripts,<br/>Strategy Tester & Watchlists"]
+    D3 --> Score
+    Score --> DOut["Updates TradingView Charts/Alerts<br/>+ Saves reports/latest_report.md"]
+```
+
+---
+
+## Beginner Install Guide (Copy & Paste)
+
+### Option A: Remote Cloud Version (Recommended for Friends — ~2 Minutes)
+1. Click **Fork** on GitHub (`https://github.com/thomasnyc/tradingview-mcp`) to create your own copy.
+2. *(Optional)* Edit `remote/watchlists.json` in GitHub's web editor to add or remove stock tickers.
+3. *(Optional)* To receive reports in Discord, go to **Settings → Secrets and variables → Actions → New repository secret**, name it `DISCORD_WEBHOOK_URL`, and paste your Discord webhook URL.
+4. Go to the **Actions** tab → enable workflows → click **Remote Tech Watchlist Report → Run workflow** to test it immediately!
+
+### Option B: Local Desktop Version (Mac + TradingView Desktop — ~5 Minutes)
+1. **Install Python 3.12** (if you don't have it) using `uv`:
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ~/.local/bin/uv python install 3.12
+   ```
+2. **Download the project:**
+   ```bash
+   git clone https://github.com/thomasnyc/tradingview-mcp.git
+   cd tradingview-mcp
+   ```
+3. **Launch TradingView Desktop with local debugging enabled** (safe loopback-only `127.0.0.1`):
+   ```bash
+   ./desktop/launch_tradingview.sh --restart
+   ```
+4. **Verify everything works:**
+   ```bash
+   python3 -m unittest discover -s desktop/tests -v
+   python3 desktop/scripts/generate_watchlist_report.py
+   ```
+5. **Connect to Antigravity:** Add the `mcpServers` block from *Cloning from Git & Registering in Antigravity* below (pointing `args` to `<YOUR_PATH>/desktop/server.py`), then reload Antigravity.
 
 ---
 
