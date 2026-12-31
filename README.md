@@ -15,23 +15,43 @@ This project helps you track tech stocks using rules instead of guesswork. It ha
 
 ---
 
-## How It Works (Flow Diagram)
+## Workflow Diagrams
+
+### 1. Remote Workflow (`remote/` — Default, No TradingView Needed)
 
 ```mermaid
-flowchart TD
-    Start["Choose How You Want to Run It"]
-    Start -->|"No laptop / No TradingView"| R1["GitHub Actions Schedule<br/>(Mon-Fri: 9am, 12pm, 4pm, 9pm ET)"]
-    R1 --> R2["remote/free_market_report.py<br/>reads remote/watchlists.json"]
-    R2 --> R3["Downloads free 1D bars via yfinance"]
-    R3 --> Score["3-Strategy Consensus (-3 to +3)<br/>+ Risk Level (LOW / MODERATE / HIGH / EXTREME)"]
-    Score --> ROut["Saves reports/YYYY-MM-DD/HHMM_remote_report.md<br/>+ Optional Discord Webhook"]
-
-    Start -->|"Have TradingView Desktop (Mac)"| D1["desktop/launch_tradingview.sh<br/>opens TradingView on 127.0.0.1:9222"]
-    D1 --> D2["desktop/server.py (Python 3.12 MCP)<br/>21 tv_* tools via local CDP"]
-    D2 --> D3["Reads Live Charts, Pine Scripts,<br/>Strategy Tester & Watchlists"]
-    D3 --> Score
-    Score --> DOut["Updates TradingView Charts/Alerts<br/>+ Saves reports/latest_report.md"]
+flowchart LR
+    T["Mon-Fri Schedule<br/>9am / 12pm / 4pm / 9pm ET"] --> WL["Read Watchlists<br/>remote/watchlists.json"]
+    WL --> YF["Fetch Free 1D Data<br/>yfinance (18 months)"]
+    YF --> ENG["Run 3-Strategy Engine<br/>1. EMA Pullback<br/>2. Supertrend + MACD<br/>3. BB + RSI + Volume"]
+    ENG --> RISK["Score Consensus (-3 to +3)<br/>+ Risk Level & 2.5x ATR Stop"]
+    RISK --> CH["Render Dark Charts<br/>remote/chart_renderer.py"]
+    CH --> OUT["Post Report + Charts<br/>to Rolling Antigravity Chat<br/>(Readable on Phone)"]
 ```
+
+### 2. Desktop Workflow (`desktop/` — Optional, Local TradingView Desktop on Mac)
+
+```mermaid
+flowchart LR
+    TV["TradingView Desktop App<br/>launched on 127.0.0.1:9222"] --> MCP["Python MCP Server<br/>desktop/server.py (21 tools)"]
+    MCP --> PINE["Compile & Save<br/>5 Pine Script v6 Files"]
+    MCP --> BT["Run Real Strategy Tester<br/>Backtests (reportData)"]
+    MCP --> SCAN["Scan Live Chart Bars<br/>watchlist_scanner.js"]
+    SCAN --> OUT["Live TradingView Alerts<br/>+ Mag 7 Strategies Layout<br/>+ reports/latest_report.md"]
+```
+
+---
+
+## Same Strategies & Tests on Both Versions?
+
+| Question | `remote/` (Default) | `desktop/` (Optional) |
+| --- | --- | --- |
+| **Same 3-Strategy Signal Logic?** | **Yes** — EMA Pullback + Supertrend/MACD + BB/RSI (`-3` to `+3`) | **Yes** — identical 3-engine consensus (`-3` to `+3`) |
+| **Same Risk Level Rubric?** | **Yes** — `LOW` / `MODERATE` / `HIGH` / `EXTREME`, `2.5× ATR` stop, `RSI >= 75` cap | **Yes** — identical risk scoring and stop rules |
+| **Full Historical Backtests?** | No — live daily scanning & charts only (18 months of bars) | **Yes** — real TradingView Strategy Tester (2020–2026, `0.05%` commission, `1` tick slippage, Profit Factor, Win Rate, Max DD) across all 5 Pine scripts |
+| **Data Feed** | Yahoo Finance (`yfinance`, free, no account) | TradingView `BATS` feed (requires Free or Essential account) |
+
+> **Small Data Note:** TradingView's `BATS` feed and Yahoo Finance (`yfinance`) can differ by a few cents on close/volume, so borderline RSI or MACD signals may occasionally flip slightly earlier on one than the other.
 
 ---
 
