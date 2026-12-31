@@ -6,15 +6,17 @@ Detailed reference gathered and verified live against `/Applications/TradingView
 
 ## 1. Project & File Inventory
 
-- **MCP Server Root**: `<repo-root>/` (locally `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/`)
-  - `server.rb` — Executable `/usr/bin/ruby` MCP stdio server (JSON-RPC 2.0, newline-delimited).
-  - `lib/cdp_client.rb` — Pure-Ruby loopback HTTP + RFC 6455 WebSocket CDP client (rejects non-loopback hosts; default 45s timeout; handles fragmentation, ping/pong, event filtering).
-  - `lib/mcp_server.rb` — MCP protocol router (`2025-06-18`, `2025-03-26`, `2024-11-05`).
-  - `lib/tradingview_tools.rb` — 21 `tv_*` tool definitions and handlers (including `tv_watchlist_report`).
-  - `scripts/watchlist_scanner.js` — In-page `mainSeries().bars()` OHLCV technical & risk scanner (batches `<= 7` tickers and restores original chart symbol).
-  - `scripts/generate_watchlist_report.rb` — Standalone CLI generator writing `reports/YYYY-MM-DD/HHMM_tech_watchlist_report.md` and `reports/latest_report.md`.
-  - `launch_tradingview.sh` — Launches/restarts TradingView with `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`.
-  - `test/test_mcp_and_cdp.rb` — Minitest suite using a real loopback mock HTTP/WebSocket CDP server.
+- **MCP Server Root**: `<repo-root>/desktop/` (locally `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/desktop/`)
+  - `desktop/server.py` — Executable Python 3.12 MCP stdio server (JSON-RPC 2.0, newline-delimited).
+  - `desktop/tv_mcp/cdp_client.py` — Pure-Python loopback HTTP + RFC 6455 WebSocket CDP client (rejects non-loopback hosts; default 45s timeout; handles fragmentation, ping/pong, event filtering).
+  - `desktop/tv_mcp/mcp_server.py` — MCP protocol router (`2025-06-18`, `2025-03-26`, `2024-11-05`).
+  - `desktop/tv_mcp/tradingview_tools.py` — 21 `tv_*` tool definitions and handlers (including `tv_watchlist_report`).
+  - `desktop/scripts/watchlist_scanner.js` — In-page `mainSeries().bars()` OHLCV technical & risk scanner (batches `<= 7` tickers and restores original chart symbol in `finally`).
+  - `desktop/scripts/generate_watchlist_report.py` — Standalone CLI generator writing `reports/YYYY-MM-DD/HHMM_tech_watchlist_report.md` and `reports/latest_report.md`.
+  - `desktop/scripts/realtime_monitor.py` — Balanced 5-minute real-time monitor (2-scan confirm, 30-min cooldown, actionable macOS notifications).
+  - `desktop/launch_tradingview.sh` — Launches/restarts TradingView with `--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1`.
+  - `desktop/tests/test_mcp_and_cdp.py` — `unittest` suite using a real loopback mock HTTP/WebSocket CDP server.
+  - `remote/free_market_report.py` & `remote/chart_renderer.py` — Standalone `yfinance` + `pandas` + `matplotlib` remote scanner and dark candlestick PNG renderer.
   - `.agents/skills.json` — Portable workspace skill manifest (`"path": ".agents/skills"`).
 - **Global Registration (Machine-Local)**:
   - MCP config: `~/.gemini/config/mcp_config.json` (`tradingview-desktop`)

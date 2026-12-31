@@ -164,7 +164,7 @@ Standalone CPython **3.12.16** is installed cleanly in user space via `uv` (`~/.
 TradingView Desktop is an Electron app and must be started with `--remote-debugging-port=9222` to expose CDP locally. `launch_tradingview.sh` binds strictly to `127.0.0.1` so the debug port is never exposed on your network:
 
 ```bash
-/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/launch_tradingview.sh --restart
+./desktop/launch_tradingview.sh --restart
 ```
 
 Verify CDP manually:
@@ -211,7 +211,7 @@ Reload Antigravity (or check **Additional Options (...) → MCP Servers**) to mo
 ### 3. Run Unit & End-to-End Tests
 
 ```bash
-~/.local/bin/python3 -m unittest discover -s tests -v
+~/.local/bin/python3 -m unittest discover -s desktop/tests -v
 ```
 
 ---
@@ -307,7 +307,7 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
   - Dated Markdown archive: `reports/YYYY-MM-DD/HHMM_tech_watchlist_report.md` and `reports/latest_report.md` (git-ignored by default so personal run logs aren't accidentally committed).
 - **Manual CLI Run Anytime**:
   ```bash
-  ~/.local/bin/python3 scripts/generate_watchlist_report.py
+  ~/.local/bin/python3 desktop/scripts/generate_watchlist_report.py
   ```
 
 ### Advice & Quantitative Risk Rubric
@@ -337,7 +337,7 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
 - **Secular Bull-Market & Survivorship Bias**: Testing the "Magnificent 7" over 2020–2026 reflects seven mega-cap winners during an extraordinary AI/cloud bull cycle. While `#3 BB + RSI Regime` (7/7 profitable, avg PF `2.12`, avg max DD `17.9%`) and `#2 Supertrend Confluence` (6/7 profitable) controlled drawdowns well, **none** beat pure Buy & Hold on raw cumulative return over that runaway uptrend, and `#1 EMA Pullback` lost money on `AMZN`, `META`, and `TSLA`.
 - **Overnight & Earnings Gap Risk**: Daily (`1D`) strategies confirm signals at bar close and execute on the next open. Mega-cap tech stocks routinely gap 5%–20% overnight on earnings, guidance, or macro news, bypassing ATR stop levels and causing worse fills than modeled by `0.05%` commission and `1` tick slippage. Avoid opening fresh swing positions right before earnings releases.
 - **Whipsaw / Choppy Regimes**: Trend-following indicators (`Supertrend`, `MACD`, `EMA`) underperform in sideways, range-bound markets (as seen on `TSLA` `1D` where high volatility chop compressed Profit Factor near `1.0`).
-- **Repainting Safeguard**: All 4 scripts enforce `barstate.isconfirmed` before firing alerts or plotting signals so historical markers match real-time bar-close execution. If you modify the scripts to fire intrabar (`alert.freq_once_per_bar`), signals can appear and disappear before the daily close.
+- **Repainting Safeguard**: All 5 scripts enforce `barstate.isconfirmed` before firing alerts or plotting signals so historical markers match real-time bar-close execution. If you modify the scripts to fire intrabar (`alert.freq_once_per_bar`), signals can appear and disappear before the daily close.
 
 ### 2. TradingView Plan & Account Constraints (Free & Essential)
 

@@ -3,13 +3,13 @@ name: tradingview-desktop
 description: >-
   Use this skill whenever the user asks to inspect, automate, backtest, build Pine Script
   indicators or strategies, manage watchlists or chart layouts, or configure alerts in the
-  local TradingView Desktop macOS application via the local Ruby TradingView MCP server
+  local TradingView Desktop macOS application via the local Python 3.12 TradingView MCP server
   and Chrome DevTools Protocol (CDP).
 ---
 
 # TradingView Desktop Automation & Strategy Skill
 
-Operational runbook for controlling `/Applications/TradingView.app` (v4.0.0+, Electron/Chromium) on macOS using the zero-dependency Python 3.12 MCP server (`server.py` in this repository; installed locally at `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/server.py`).
+Operational runbook for controlling `/Applications/TradingView.app` (v4.0.0+, Electron/Chromium) on macOS using the zero-dependency Python 3.12 MCP server (`desktop/server.py` in this repository).
 
 For detailed `window.TradingViewApi` methods, Pine Script v6 compiler rules, DOM selectors, and the Magnificent 7 setup inventory, read [references/pine-v6-and-cdp-patterns.md](./references/pine-v6-and-cdp-patterns.md).
 
@@ -22,11 +22,11 @@ For detailed `window.TradingViewApi` methods, Pine Script v6 compiler rules, DOM
    - Always invoke the MCP server and scripts with `~/.local/bin/python3` (zero pip dependencies required).
    - Loopback TCP (`127.0.0.1:9222`) and `pgrep` require running outside the terminal sandbox (`BypassSandbox: true`) when invoking `server.py` from shell commands; native MCP calls mounted via `~/.gemini/config/mcp_config.json` connect directly.
 2. **Check Status First**:
-   - Call `tv_status` (or invoke `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/server.py` over stdio).
+   - Call `tv_status` (or invoke `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/desktop/server.py` over stdio).
    - Verify `cdp_connected: true` on `http://127.0.0.1:9222`.
 3. **Launch / Restart with Loopback-Only CDP**:
    - If `cdp_connected` is `false`, call `tv_launch` with `{"restart": true}` or run:
-     `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/launch_tradingview.sh --restart`
+     `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/desktop/launch_tradingview.sh --restart`
    - **Security Rule**: Always pass `--remote-debugging-address=127.0.0.1` alongside `--remote-debugging-port=9222`. Never bind CDP to `0.0.0.0`.
 
 ---
@@ -34,7 +34,7 @@ For detailed `window.TradingViewApi` methods, Pine Script v6 compiler rules, DOM
 ## 2. Core Workflows
 
 ### A. Authoring & Compiling Pine Script v6 (`0 errors, 0 warnings`)
-1. Save a local `.pine` copy in `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/pine/`.
+1. Save a local `.pine` copy in `/Users/thomasleung/.gemini/antigravity/scratch/tradingview-mcp/desktop/pine/`.
 2. Enforce non-repainting and realistic backtest settings:
    - Gate signal emissions and `alert()` calls with `barstate.isconfirmed`.
    - Include realistic friction in `strategy(...)`: `commission_type=strategy.commission.percent, commission_value=0.05, slippage=1`.
@@ -72,8 +72,8 @@ For detailed `window.TradingViewApi` methods, Pine Script v6 compiler rules, DOM
 When generating an on-demand or scheduled Buy/Sell & Risk report across watched stocks (default: `"Mag 7 Tech"` + `"Tech"` combined, 14 unique tickers):
 1. **Ensure Connectivity**: Call `tv_status`; if `cdp_connected` is `false`, call `tv_launch` (`{"restart": true, "wait_seconds": 20}`).
 2. **Fetch Deduplicated Watchlist Tickers**:
-   - Call `tv_watchlist_report` (if mounted after MCP reload), **or** call `tv_list_watchlists` to collect unique non-header (`!sym.startsWith("###")`) tickers from `"Mag 7 Tech"` and `"Tech"`, read [scripts/watchlist_scanner.js](../../../scripts/watchlist_scanner.js), and run it via `tv_evaluate_js` in batches of `<= 7` symbols (`(<scanner_js>)(["NASDAQ:AAPL", ...])`) so each batch finishes well inside CDP timeouts and restores the original chart symbol.
-   - From CLI / Git clone, [scripts/generate_watchlist_report.py](../../../scripts/generate_watchlist_report.py) performs the exact same scan and writes the Markdown report directly.
+   - Call `tv_watchlist_report` (if mounted after MCP reload), **or** call `tv_list_watchlists` to collect unique non-header (`!sym.startsWith("###")`) tickers from `"Mag 7 Tech"` and `"Tech"`, read [desktop/scripts/watchlist_scanner.js](../../../desktop/scripts/watchlist_scanner.js), and run it via `tv_evaluate_js` in batches of `<= 7` symbols (`(<scanner_js>)(["NASDAQ:AAPL", ...])`) so each batch finishes well inside CDP timeouts and restores the original chart symbol.
+   - From CLI / Git clone, [desktop/scripts/generate_watchlist_report.py](../../../desktop/scripts/generate_watchlist_report.py) performs the exact same scan and writes the Markdown report directly.
 3. **3-Strategy Consensus Advice Rubric (`-3` to `+3`)**:
    - `score == +3`: **`STRONG BUY (3/3)`** (downgrade to **`HOLD (OVERBOUGHT 3/3)`** if `RSI(14) >= 75`)
    - `score == +2`: **`BUY (2/3)`** (downgrade to **`HOLD (EXTENDED 2/3)`** if `RSI(14) >= 75`)

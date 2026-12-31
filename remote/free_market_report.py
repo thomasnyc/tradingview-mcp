@@ -85,10 +85,10 @@ def calc_supertrend(df: pd.DataFrame, factor: float = 3.0, period: int = 10) -> 
             lower = lower if (lower > prev_lower or closes[i - 1] < prev_lower) else prev_lower
             upper = upper if (upper < prev_upper or closes[i - 1] > prev_upper) else prev_upper
         if prev_upper is None:
+            d = 1
+        elif prev_dir == 1 and closes[i] > upper:
             d = -1
-        elif prev_dir == 1 and closes[i] > prev_upper:
-            d = -1
-        elif prev_dir == -1 and closes[i] < prev_lower:
+        elif prev_dir == -1 and closes[i] < lower:
             d = 1
         else:
             d = prev_dir
@@ -102,7 +102,10 @@ def calc_supertrend(df: pd.DataFrame, factor: float = 3.0, period: int = 10) -> 
 
 
 def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    df = yf.download(sym, period="18mo", interval="1d", progress=False, auto_adjust=False)
+    try:
+        df = yf.download(sym, period="18mo", interval="1d", progress=False, auto_adjust=False)
+    except Exception as exc:
+        return {"symbol": sym, "error": f"Download error: {exc}"}, None
     if df is None or df.empty:
         return {"symbol": sym, "error": "No data returned"}, None
     if isinstance(df.columns, pd.MultiIndex):
@@ -236,10 +239,11 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
 
 
 def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime) -> str:
-    buys = sum(1 for s in stocks if s.get("score", 0) >= 2 and "BUY" in str(s.get("advice", "")))
-    sells = sum(1 for s in stocks if s.get("score", 0) <= -1)
-    holds = len(stocks) - buys - sells
-    high_risk = sum(1 for s in stocks if s.get("risk_level") in ("HIGH", "EXTREME"))
+    valid = [s for s in stocks if "error" not in s]
+    buys = sum(1 for s in valid if s.get("score", 0) >= 2 and "BUY" in str(s.get("advice", "")))
+    sells = sum(1 for s in valid if s.get("score", 0) <= -1)
+    holds = len(valid) - buys - sells
+    high_risk = sum(1 for s in valid if s.get("risk_level") in ("HIGH", "EXTREME"))
 
     lines = [
         f"# Remote Tech Watchlist Report — {now.strftime('%Y-%m-%d %H:%M %Z')}",

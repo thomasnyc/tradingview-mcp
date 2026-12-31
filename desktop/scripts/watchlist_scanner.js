@@ -93,13 +93,13 @@
         upper = (upper < prevUpper || bars[i - 1].c > prevUpper) ? upper : prevUpper;
       }
       let d = prevDir;
-      if (prevUpper === null) {
-        d = -1;
-      } else if (prevDir === 1 && bars[i].c > prevUpper) {
-        d = -1; // bullish
-      } else if (prevDir === -1 && bars[i].c < prevLower) {
-        d = 1;  // bearish
-      }
+        if (prevUpper === null) {
+          d = 1;
+        } else if (prevDir === 1 && bars[i].c > upper) {
+          d = -1; // bullish
+        } else if (prevDir === -1 && bars[i].c < lower) {
+          d = 1;  // bearish
+        }
       dir[i] = d;
       st[i] = d === -1 ? lower : upper;
       prevUpper = upper;
@@ -110,6 +110,7 @@
   };
 
   const results = [];
+  try {
   for (const sym of tickersToScan) {
     await setSym(sym);
     const ms = ch._chartWidget.model().mainSeries();
@@ -233,12 +234,14 @@
     });
   }
 
-  await setSym(origSymbol);
-  if (origRes !== "1D" && origRes !== "D") {
-    await new Promise((resolve) => {
-      ch.setResolution(origRes, () => setTimeout(resolve, 350));
-      setTimeout(resolve, 1500);
-    });
+  } finally {
+    await setSym(origSymbol);
+    if (origRes !== "1D" && origRes !== "D") {
+      await new Promise((resolve) => {
+        ch.setResolution(origRes, () => setTimeout(resolve, 350));
+        setTimeout(resolve, 1500);
+      });
+    }
   }
   return results;
 })

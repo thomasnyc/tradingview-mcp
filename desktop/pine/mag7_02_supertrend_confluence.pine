@@ -57,7 +57,12 @@ if strategy.position_size > 0
     if strongSell
         strategy.close("Long", comment="Trend Flip", alert_message=exitMsg)
         alert(exitMsg, alert.freq_once_per_bar_close)
-else if strategy.position_size == 0
+else if strategy.position_size < 0
+    float sTrail = close + atrVal * i_slMult
+    stopPrice := na(stopPrice) ? sTrail : math.min(stopPrice, sTrail)
+    string sExitMsg = "COVER SHORT/EXIT [Mag 7 #2 Supertrend Confluence] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.exit("Exit Short", "Short", stop=stopPrice, limit=tpPrice, alert_message=sExitMsg)
+else if not strongBuy and not (i_allowShort and inWindow and barstate.isconfirmed and bearState and not bearState[1])
     stopPrice := na
     tpPrice   := na
 

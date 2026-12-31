@@ -683,13 +683,19 @@ class TradingViewTools:
 
     def tv_set_pine_code(self, args: dict[str, Any]) -> Any:
         code = self._require_str(args, "code")
+        overwrite = args.get("overwrite") is True
         js_code = json.dumps(code)
+        js_overwrite = "true" if overwrite else "false"
         js = f"""
         (() => {{
           try {{
             if (window.monaco && window.monaco.editor && typeof window.monaco.editor.getModels === "function") {{
               const models = window.monaco.editor.getModels();
               if (models && models.length > 0) {{
+                const cur = models[0].getValue() || "";
+                if (cur.trim().length > 0 && !{js_overwrite}) {{
+                  return {{ ok: false, error: "Refusing to overwrite non-empty Pine Editor buffer without overwrite=true (AGENTS.md safety rule)." }};
+                }}
                 models[0].setValue({js_code});
                 return {{ ok: true, method: "monaco", length: ({js_code}).length }};
               }}
@@ -716,10 +722,13 @@ class TradingViewTools:
         }
         save_path = args.get("save_path")
         if isinstance(save_path, str) and save_path.strip():
-            expanded = os.path.expanduser(save_path.strip())
-            Path(expanded).parent.mkdir(parents=True, exist_ok=True)
-            Path(expanded).write_bytes(base64.b64decode(b64))
-            meta["saved_path"] = os.path.abspath(expanded)
+            expanded = Path(os.path.expanduser(save_path.strip())).resolve()
+            overwrite = args.get("overwrite") is True
+            if expanded.exists() and not overwrite:
+                raise ToolError(f"Refusing to overwrite existing file '{expanded}' without overwrite=true.")
+            expanded.parent.mkdir(parents=True, exist_ok=True)
+            expanded.write_bytes(base64.b64decode(b64))
+            meta["saved_path"] = str(expanded)
         return {
             "content": [
                 {"type": "text", "text": json.dumps(meta, indent=2)},
@@ -804,6 +813,10 @@ class TradingViewTools:
 
     def tv_evaluate_js(self, args: dict[str, Any]) -> dict[str, Any]:
         expr = self._require_str(args, "expression")
+        blocked = ("removeChartFromServer", "deleteScript", "method: \"DELETE\"", "method:'DELETE'")
+        for pat in blocked:
+            if pat in expr:
+                raise ToolError(f"Blocked forbidden destructive operation '{pat}' per AGENTS.md safety rule.")
         return {"result": self.cdp.evaluate_js(expr, target_id=args.get("target_id"))}
 
     def tv_list_saved_scripts(self, args: dict[str, Any]) -> Any:
@@ -829,8 +842,10 @@ class TradingViewTools:
         name = self._require_str(args, "name").strip()
         code = self._require_str(args, "code")
         script_id = args.get("script_id").strip() if isinstance(args.get("script_id"), str) else ""
+        allow_overwrite = args.get("allow_overwrite") is True
         if not name:
             raise ToolError("name must not be empty")
+        js_allow = "true" if allow_overwrite else "false"
         js = f"""
         (async () => {{
           const p = window.TradingViewApi && window.TradingViewApi.pineEditorApi ? window.TradingViewApi.pineEditorApi() : null;
@@ -842,6 +857,9 @@ class TradingViewTools:
             const list = await p.listSavedScripts();
             const match = Array.isArray(list) ? list.find(x => (x.scriptName || x.name) === name) : null;
             if (match) targetId = match.scriptIdPart || match.id;
+          }}
+          if (targetId && !{js_allow}) {{
+            throw new Error("Refusing to overwrite existing Pine script '" + name + "' (" + targetId + ") without allow_overwrite=true (AGENTS.md safety rule).");
           }}
           let res, action;
           if (targetId) {{

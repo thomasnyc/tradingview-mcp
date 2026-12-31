@@ -79,7 +79,7 @@ if strategy.position_size > 0
     if strongSell
         strategy.close("Long", comment="ST/Macro Flip", alert_message=exitMsg)
         alert(exitMsg, alert.freq_once_per_bar_close)
-else
+else if not strongBuy
     trailStop := na
 
 // --- Visuals ---

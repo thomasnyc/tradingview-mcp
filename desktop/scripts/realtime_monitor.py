@@ -37,11 +37,20 @@ def is_actionable(advice: str) -> bool:
 
 
 def notify_macos(title: str, message: str) -> None:
-    safe_title = title.replace('"', '\\"')
-    safe_msg = message.replace('"', '\\"')
     try:
         subprocess.run(
-            ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
+            [
+                "osascript",
+                "-e",
+                "on run argv",
+                "-e",
+                "display notification (item 1 of argv) with title (item 2 of argv)",
+                "-e",
+                "end run",
+                "--",
+                message,
+                title,
+            ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
