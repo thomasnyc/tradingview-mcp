@@ -136,7 +136,15 @@ def render_ticker_chart(
 
         stop = info.get("suggested_atr_stop")
         if stop is not None and stop > 0 and float(lows.min()) * 0.85 <= stop <= float(highs.max()) * 1.15:
-            ax1.axhline(stop, color="#ef5350", linestyle=":", linewidth=1.0, alpha=0.85, label=f"2.5x ATR Stop ${stop}")
+            ax1.axhline(stop, color="#ef5350", linestyle=":", linewidth=1.0, alpha=0.85, label=f"Exit/SL ${stop}")
+
+        if info.get("score", 0) >= 2 and "BUY" in str(info.get("advice", "")):
+            tp1 = info.get("take_profit_1")
+            tp2 = info.get("take_profit_2")
+            if tp1 is not None:
+                ax1.axhline(tp1, color="#00e676", linestyle=":", linewidth=1.0, alpha=0.85, label=f"TP1 ${tp1}")
+            if tp2 is not None:
+                ax1.axhline(tp2, color="#69f0ae", linestyle="--", linewidth=1.0, alpha=0.85, label=f"TP2 ${tp2}")
 
         title = (
             f"{sym} [{interval}]  ${info['price']} ({info['change_pct']:+.2f}%)   |   "
