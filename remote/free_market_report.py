@@ -1,27 +1,39 @@
 #!/usr/bin/env python3
-"""Remote / Cloud Buy/Sell & Risk Level scanner (no TradingView or laptop required).
+"""Remote / Cloud Intraday Buy/Sell Signal & Risk Report scanner.
 
 Uses free Yahoo Finance data via yfinance + pandas to run the exact same
-3-strategy consensus logic (-3 to +3) and Risk Level rubric as the Desktop suite.
-Optionally posts the Markdown summary to a Discord webhook if DISCORD_WEBHOOK_URL is set.
+3-strategy consensus logic (-3 to +3) across INTRADAY bars (default 15m),
+emitting exact ET timestamps (YYYY-MM-DD HH:MM ET) for every BUY / SELL signal
+and plotting them directly on dark TradingView-style PNG candlestick charts.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
-import sys
+import urllib.error
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 WATCHLISTS_PATH = Path(__file__).resolve().parent / "watchlists.json"
+NY_TZ = ZoneInfo("America/New_York")
+
+INTERVAL_PERIOD_MAP = {
+    "5m": "10d",
+    "15m": "1mo",
+    "30m": "1mo",
+    "1h": "3mo",
+    "1d": "18mo",
+}
 
 
 def load_tickers(selected: list[str] | None = None) -> tuple[list[str], list[str]]:
@@ -45,7 +57,9 @@ def calc_rsi(close: pd.Series, period: int = 14) -> pd.Series:
     avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
     rs = avg_gain / avg_loss.replace(0, math.nan)
-    return (100 - (100 / (1 + rs))).fillna(100.0)
+    rsi = 100 - (100 / (1 + rs))
+    rsi = rsi.where(~(avg_gain.notna() & (avg_loss == 0)), 100.0)
+    return rsi
 
 
 def calc_atr(df: pd.DataFrame, period: int = 14) -> pd.Series:
@@ -101,9 +115,24 @@ def calc_supertrend(df: pd.DataFrame, factor: float = 3.0, period: int = 10) -> 
     return pd.Series(st, index=df.index), pd.Series(direction, index=df.index)
 
 
-def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def format_bar_time(ts: Any, is_intraday: bool) -> str:
+    if hasattr(ts, "tzinfo"):
+        dt = ts.tz_convert(NY_TZ) if ts.tzinfo is not None else ts.tz_localize("UTC").tz_convert(NY_TZ)
+        return dt.strftime("%Y-%m-%d %H:%M ET") if is_intraday else dt.strftime("%Y-%m-%d")
+    return str(ts)
+
+
+def analyze_symbol(
+    sym: str,
+    interval: str = "15m",
+    period: str | None = None,
+    min_consensus: int = 2,
+    cooldown_bars: int = 6,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    use_period = period or INTERVAL_PERIOD_MAP.get(interval, "1mo")
+    is_intraday = interval.lower() not in ("1d", "d", "1wk", "1mo")
     try:
-        df = yf.download(sym, period="18mo", interval="1d", progress=False, auto_adjust=False)
+        df = yf.download(sym, period=use_period, interval=interval, progress=False, auto_adjust=False)
     except Exception as exc:
         return {"symbol": sym, "error": f"Download error: {exc}"}, None
     if df is None or df.empty:
@@ -111,11 +140,15 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     if isinstance(df.columns, pd.MultiIndex):
         df.columns = df.columns.get_level_values(0)
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    df = df[~df.index.duplicated(keep="last")].sort_index()
     if len(df) < 55:
         return {"symbol": sym, "error": f"Insufficient bars ({len(df)})"}, None
 
+    if hasattr(df.index, "tz") and df.index.tz is not None:
+        df.index = df.index.tz_convert(NY_TZ)
+
     close = df["Close"]
-    vol = df["Volume"].fillna(0)
+    vol = df["Volume"].fillna(0) if "Volume" in df.columns else pd.Series(0.0, index=df.index)
     ema50 = close.ewm(span=50, adjust=False).mean()
     ema200 = close.ewm(span=200, adjust=False).mean()
     rsi = calc_rsi(close, 14)
@@ -133,30 +166,81 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     upper_bb = basis + dev
     lower_bb = basis - dev
     vol_avg20 = vol.rolling(20).mean()
+    rsi_low5 = rsi.rolling(5).min()
+
+    # Compute exact bar-by-bar 3-strategy consensus & state-latched BUY/SELL timestamps
+    signals: list[dict[str, Any]] = []
+    signal_state = 0
+    last_buy_i = -999
+    last_sell_i = -999
+    scores: list[int] = []
+    last_s = (0, 0, 0)
+
+    for i in range(len(df)):
+        ci = float(close.iloc[i])
+        li = float(df["Low"].iloc[i])
+        e50i = float(ema50.iloc[i])
+        e200i = float(ema200.iloc[i])
+        ri = float(rsi.iloc[i]) if not pd.isna(rsi.iloc[i]) else 50.0
+        rl5i = float(rsi_low5.iloc[i]) if not pd.isna(rsi_low5.iloc[i]) else ri
+        sdi = int(st_dir.iloc[i])
+        mhi = float(macd_hist.iloc[i]) if not pd.isna(macd_hist.iloc[i]) else 0.0
+        bi = float(basis.iloc[i]) if not pd.isna(basis.iloc[i]) else ci
+        lbi = float(lower_bb.iloc[i]) if not pd.isna(lower_bb.iloc[i]) else ci
+        vi = float(vol.iloc[i])
+        vai = float(vol_avg20.iloc[i]) if not pd.isna(vol_avg20.iloc[i]) else 0.0
+
+        s1 = 1 if (ci > e200i and e50i > e200i and (rl5i <= 45.0 or ri > 50.0)) else (-1 if (ci < e200i and ri < 48.0) else 0)
+        s2 = 1 if (ci > e200i and sdi < 0 and ri > 50.0 and mhi > 0) else (-1 if (sdi > 0 and (ci < e200i or (ri < 48.0 and mhi < 0))) else 0)
+        s3 = 1 if (ci > e200i and ((ci > bi and ri > 52.0) or (li <= lbi and ci > lbi and ri <= 42.0))) else (-1 if (ci < bi and ri < 46.0 and (ci < e200i or ci < lbi or vi > vai)) else 0)
+        sc = s1 + s2 + s3
+        scores.append(sc)
+        last_s = (s1, s2, s3)
+
+        if i < 50:
+            continue
+
+        if sc >= min_consensus and signal_state <= 0 and (i - last_buy_i >= cooldown_bars):
+            signal_state = 1
+            last_buy_i = i
+            signals.append(
+                {
+                    "bar_idx": i,
+                    "symbol": sym,
+                    "type": "BUY",
+                    "strength": "STRONG BUY" if sc == 3 else "BUY",
+                    "score": sc,
+                    "price": round(ci, 2),
+                    "rsi": round(ri, 1),
+                    "time_str": format_bar_time(df.index[i], is_intraday),
+                }
+            )
+        elif sc <= -min_consensus and signal_state >= 0 and (i - last_sell_i >= cooldown_bars):
+            signal_state = -1
+            last_sell_i = i
+            signals.append(
+                {
+                    "bar_idx": i,
+                    "symbol": sym,
+                    "type": "SELL",
+                    "strength": "STRONG SELL" if sc == -3 else "SELL",
+                    "score": sc,
+                    "price": round(ci, 2),
+                    "rsi": round(ri, 1),
+                    "time_str": format_bar_time(df.index[i], is_intraday),
+                }
+            )
 
     c = float(close.iloc[-1])
     prev_c = float(close.iloc[-2]) if len(close) > 1 else c
     chg_pct = ((c - prev_c) / prev_c) * 100.0 if prev_c else 0.0
-    e50 = float(ema50.iloc[-1])
     e200 = float(ema200.iloc[-1])
-    r = float(rsi.iloc[-1])
-    r_low5 = float(rsi.iloc[-5:].min())
-    a = float(atr.iloc[-1])
-    sd = int(st_dir.iloc[-1])
-    mh = float(macd_hist.iloc[-1])
-    b = float(basis.iloc[-1])
-    lb = float(lower_bb.iloc[-1])
-    v_cur = float(vol.iloc[-1])
-    v_avg = float(vol_avg20.iloc[-1]) if not pd.isna(vol_avg20.iloc[-1]) else 0.0
-    low_cur = float(df["Low"].iloc[-1])
+    r = float(rsi.iloc[-1]) if not pd.isna(rsi.iloc[-1]) else 50.0
+    a = float(atr.iloc[-1]) if not pd.isna(atr.iloc[-1]) else 0.0
     support_20d = float(df["Low"].iloc[-20:].min())
     resist_20d = float(df["High"].iloc[-20:].max())
-
-    # 3-Strategy Engines (matches desktop Triple Consensus Pine v6)
-    s1 = 1 if (c > e200 and e50 > e200 and (r_low5 <= 45.0 or r > 50.0)) else (-1 if (c < e200 and r < 48.0) else 0)
-    s2 = 1 if (c > e200 and sd < 0 and r > 50.0 and mh > 0) else (-1 if (sd > 0 and (c < e200 or (r < 48.0 and mh < 0))) else 0)
-    s3 = 1 if (c > e200 and ((c > b and r > 52.0) or (low_cur <= lb and c > lb and r <= 42.0))) else (-1 if (c < b and r < 46.0 and (c < e200 or c < lb or v_cur > v_avg)) else 0)
-    score = s1 + s2 + s3
+    score = scores[-1]
+    s1, s2, s3 = last_s
 
     advice = "HOLD / WAIT"
     if score == 3:
@@ -176,21 +260,23 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     dist_e200 = ((c - e200) / e200) * 100.0 if e200 else 0.0
     risk_pts = 0
     reasons: list[str] = []
-    if atr_pct >= 4.5:
+    high_vol = 1.8 if is_intraday else 4.5
+    elev_vol = 1.0 if is_intraday else 3.0
+    if atr_pct >= high_vol:
         risk_pts += 3
-        reasons.append(f"high daily ATR {atr_pct:.1f}%")
-    elif atr_pct >= 3.0:
+        reasons.append(f"high {interval} ATR {atr_pct:.2f}%")
+    elif atr_pct >= elev_vol:
         risk_pts += 2
-        reasons.append(f"elevated ATR {atr_pct:.1f}%")
-    elif atr_pct >= 2.0:
+        reasons.append(f"elevated {interval} ATR {atr_pct:.2f}%")
+    elif atr_pct >= elev_vol * 0.6:
         risk_pts += 1
 
     if c < e200:
         risk_pts += 2
-        reasons.append("below 200D EMA")
-    elif dist_e200 > 25:
+        reasons.append("below 200-bar EMA")
+    elif dist_e200 > (10 if is_intraday else 25):
         risk_pts += 1
-        reasons.append(f"+{dist_e200:.0f}% extended vs 200D EMA")
+        reasons.append(f"+{dist_e200:.1f}% extended vs 200 EMA")
 
     if r >= 75:
         risk_pts += 1
@@ -207,12 +293,18 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     elif risk_pts >= 2:
         risk_level = "MODERATE"
 
+    last_sig = signals[-1] if signals else None
+    last_sig_str = f"{last_sig['strength']} @ ${last_sig['price']} ({last_sig['time_str']})" if last_sig else "None"
+
     return {
         "symbol": sym,
+        "interval": interval,
         "price": round(c, 2),
         "change_pct": round(chg_pct, 2),
         "advice": advice,
         "score": score,
+        "last_signal": last_sig_str,
+        "recent_signals": signals[-5:],
         "engines": {
             "ema_pullback": "BULL" if s1 == 1 else ("BEAR" if s1 == -1 else "WAIT"),
             "supertrend_macd": "BULL" if s2 == 1 else ("BEAR" if s2 == -1 else "WAIT"),
@@ -223,7 +315,7 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
         "rsi_14": round(r, 1),
         "atr_pct": round(atr_pct, 2),
         "dist_ema200_pct": round(dist_e200, 1),
-        "suggested_atr_stop": round(c - 2.5 * a, 2),
+        "suggested_atr_stop": max(0.0, round(c - 2.5 * a, 2)),
         "support_20d": round(support_20d, 2),
         "resistance_20d": round(resist_20d, 2),
     }, {
@@ -235,53 +327,68 @@ def analyze_symbol(sym: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
         "st_val": st_val,
         "st_dir": st_dir,
         "rsi": rsi,
+        "signals": signals,
     }
 
 
-def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime) -> str:
+def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime, interval: str) -> str:
     valid = [s for s in stocks if "error" not in s]
     buys = sum(1 for s in valid if s.get("score", 0) >= 2 and "BUY" in str(s.get("advice", "")))
     sells = sum(1 for s in valid if s.get("score", 0) <= -1)
     holds = len(valid) - buys - sells
     high_risk = sum(1 for s in valid if s.get("risk_level") in ("HIGH", "EXTREME"))
 
+    # Collect latest intraday BUY / SELL events across all stocks, newest first
+    all_events: list[dict[str, Any]] = []
+    for s in valid:
+        for ev in s.get("recent_signals", [])[-2:]:
+            all_events.append(ev)
+    all_events.sort(key=lambda e: e["time_str"], reverse=True)
+
     lines = [
-        f"# Remote Tech Watchlist Report — {now.strftime('%Y-%m-%d %H:%M %Z')}",
+        f"# Remote Intraday Signal & Risk Report ({interval}) — {now.strftime('%Y-%m-%d %H:%M %Z')}",
         "",
-        f"- **Source:** Yahoo Finance (`yfinance`, free / no TradingView required)",
-        f"- **Watchlists:** {', '.join(names)} ({len(stocks)} unique tickers, `1D`)",
+        f"- **Source:** Yahoo Finance (`yfinance`, `{interval}` bars, exact ET timestamps)",
+        f"- **Watchlists:** {', '.join(names)} ({len(stocks)} unique tickers)",
         f"- **Summary:** {buys} Buy/Strong Buy · {holds} Hold · {sells} Trim/Sell · {high_risk} High/Extreme Risk",
         "",
-        "| Ticker | Price | Day % | Advice (Consensus) | Risk Level | ATR% | RSI(14) | vs EMA200 | Suggested Stop | 20D Support / Resist |",
-        "| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |",
+        "## Recent Buy / Sell Signals (Exact Time ET)",
+        "",
+        "| Time (ET) | Ticker | Signal | Price | Score | RSI(14) |",
+        "| --- | --- | --- | ---: | ---: | ---: |",
     ]
+    if all_events:
+        for ev in all_events[:20]:
+            lines.append(
+                f"| `{ev['time_str']}` | **`{ev['symbol']}`** | **{ev['strength']}** | "
+                f"${ev['price']} | {ev['score']:+d}/3 | {ev['rsi']} |"
+            )
+    else:
+        lines.append("| — | — | No recent BUY/SELL flips | — | — | — |")
+
+    lines.extend(
+        [
+            "",
+            "## Full Watchlist Status & Risk Levels",
+            "",
+            "| Ticker | Price | Bar % | Current Advice | Risk | Last Exact Signal (ET) | ATR% | RSI | Stop |",
+            "| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: |",
+        ]
+    )
     for s in stocks:
         if "error" in s:
-            lines.append(f"| `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — | — | — |")
+            lines.append(f"| `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — | — |")
             continue
         lines.append(
             f"| `{s['symbol']}` | ${s['price']} | {s['change_pct']:+.2f}% | "
-            f"**{s['advice']}** | **{s['risk_level']}** | {s['atr_pct']}% | "
-            f"{s['rsi_14']} | {s['dist_ema200_pct']:+.1f}% | ${s['suggested_atr_stop']} | "
-            f"${s['support_20d']} / ${s['resistance_20d']} |"
-        )
-
-    lines.extend(["", "## Engine Breakdown & Risk Notes", ""])
-    for s in stocks:
-        if "error" in s:
-            continue
-        eng = s["engines"]
-        reasons = ", ".join(s["risk_reasons"]) or "normal volatility & trend regime"
-        lines.append(
-            f"- **`{s['symbol']}`** — **{s['advice']}** | "
-            f"EMA=`{eng['ema_pullback']}`, ST+MACD=`{eng['supertrend_macd']}`, BB+RSI=`{eng['bb_rsi']}` | "
-            f"Risk: **{s['risk_level']}** ({reasons})"
+            f"**{s['advice']}** | **{s['risk_level']}** | {s['last_signal']} | "
+            f"{s['atr_pct']}% | {s['rsi_14']} | ${s['suggested_atr_stop']} |"
         )
 
     lines.extend(
         [
             "",
-            "> **Risk Disclaimer:** Automated technical analysis only (not financial advice). Daily signals confirm at 4:00 PM ET bar close and do not protect against overnight/earnings gaps.",
+            "> **Risk Disclaimer:** Automated technical analysis only (not financial advice). Intraday bars are more sensitive to whipsaws and earnings/overnight gaps than daily close signals.",
             "",
         ]
     )
@@ -290,25 +397,37 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
 
 def post_discord(markdown: str) -> None:
     url = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
-    if not url:
+    if not url or not url.startswith("https://"):
         return
-    # Discord message limit is 2000 chars
     payload = json.dumps({"content": markdown[:1950]}).encode("utf-8")
-    req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        resp.read()
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": "TradingView-MCP-Remote/1.0"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp.read()
+    except (urllib.error.URLError, TimeoutError) as exc:
+        print(f"Discord webhook warning: {exc}", file=os.sys.stderr)
 
 
 def main() -> None:
     from chart_renderer import render_ticker_chart
 
-    selected = sys.argv[1:] or None
-    names, tickers = load_tickers(selected)
+    parser = argparse.ArgumentParser(description="Remote intraday Buy/Sell signal & risk scanner with charts")
+    parser.add_argument("watchlists", nargs="*", help="Watchlist names (default: all in watchlists.json)")
+    parser.add_argument("--interval", default="15m", help="Bar interval: 5m, 15m, 30m, 1h, or 1d (default: 15m)")
+    parser.add_argument("--bars", type=int, default=90, help="Candles to render per chart (default: 90)")
+    args = parser.parse_args()
+
+    names, tickers = load_tickers(args.watchlists or None)
     stocks: list[dict[str, Any]] = []
     charts_dir = REPO_ROOT / "reports" / "charts"
 
     for sym in tickers:
-        info, series = analyze_symbol(sym)
+        info, series = analyze_symbol(sym, interval=args.interval)
         if series is not None:
             chart_file = render_ticker_chart(
                 sym=sym,
@@ -322,17 +441,20 @@ def main() -> None:
                 rsi=series["rsi"],
                 info=info,
                 out_path=charts_dir / f"{sym}.png",
+                bars=args.bars,
+                signals=series["signals"],
+                interval=args.interval,
             )
             if chart_file is not None:
                 info["chart_path"] = str(chart_file)
         stocks.append(info)
 
     now = datetime.now().astimezone()
-    md = build_markdown(names, stocks, now)
+    md = build_markdown(names, stocks, now, args.interval)
 
     day_dir = REPO_ROOT / "reports" / now.strftime("%Y-%m-%d")
     day_dir.mkdir(parents=True, exist_ok=True)
-    dated = day_dir / f"{now.strftime('%H%M')}_remote_report.md"
+    dated = day_dir / f"{now.strftime('%H%M')}_remote_{args.interval}_report.md"
     latest = REPO_ROOT / "reports" / "latest_remote_report.md"
     dated.write_text(md, encoding="utf-8")
     latest.write_text(md, encoding="utf-8")
