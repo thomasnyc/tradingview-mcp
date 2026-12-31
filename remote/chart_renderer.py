@@ -1,4 +1,8 @@
-"""TradingView-style dark-theme PNG candlestick chart generator (matplotlib)."""
+"""TradingView-style dark-theme PNG candlestick chart generator (matplotlib).
+
+Supports intraday timeframes (5m, 15m, 30m, 1h) and plots exact BUY / SELL
+signal markers directly on the candles with ET timestamps.
+"""
 
 from __future__ import annotations
 
@@ -21,8 +25,10 @@ def render_ticker_chart(
     info: dict[str, Any],
     out_path: Path,
     bars: int = 90,
+    signals: list[dict[str, Any]] | None = None,
+    interval: str = "15m",
 ) -> Path | None:
-    """Render a TradingView-style dark candlestick + overlay + RSI PNG chart."""
+    """Render a TradingView-style dark candlestick + BUY/SELL signals + RSI PNG chart."""
     try:
         import matplotlib
 
@@ -33,6 +39,10 @@ def render_ticker_chart(
         return None
 
     tail = df.iloc[-bars:].copy()
+    if tail.empty:
+        return None
+
+    offset = max(0, len(df) - len(tail))
     e50 = ema50.iloc[-bars:].values
     e200 = ema200.iloc[-bars:].values
     ubb = upper_bb.iloc[-bars:].values
@@ -49,7 +59,7 @@ def render_ticker_chart(
     bear = "#ef5350"
 
     fig, (ax1, ax2) = plt.subplots(
-        2, 1, figsize=(10, 6), gridspec_kw={"height_ratios": [3.2, 1.0]}, sharex=True
+        2, 1, figsize=(10.5, 6.2), gridspec_kw={"height_ratios": [3.3, 1.0]}, sharex=True
     )
     try:
         fig.patch.set_facecolor(bg)
@@ -84,16 +94,56 @@ def render_ticker_chart(
             sc = bull if std[i] < 0 else bear
             ax1.plot([i - 1, i], [stv[i - 1], stv[i]], color=sc, linewidth=1.4, zorder=4)
 
+        # Plot exact intraday BUY / SELL signal markers
+        if signals:
+            price_span = max(float(highs.max() - lows.min()), float(closes[-1]) * 0.01)
+            buy_x, buy_y = [], []
+            sell_x, sell_y = [], []
+            visible_sigs = []
+            for sig in signals:
+                local_i = sig["bar_idx"] - offset
+                if 0 <= local_i < len(tail):
+                    visible_sigs.append((local_i, sig))
+                    if sig["type"] == "BUY":
+                        buy_x.append(local_i)
+                        buy_y.append(float(lows[local_i]) - price_span * 0.045)
+                    else:
+                        sell_x.append(local_i)
+                        sell_y.append(float(highs[local_i]) + price_span * 0.045)
+
+            if buy_x:
+                ax1.scatter(buy_x, buy_y, marker="^", s=90, color="#00e676", edgecolor="#ffffff", linewidth=0.6, zorder=6, label="BUY Signal")
+            if sell_x:
+                ax1.scatter(sell_x, sell_y, marker="v", s=90, color="#ff1744", edgecolor="#ffffff", linewidth=0.6, zorder=6, label="SELL Signal")
+
+            # Annotate up to the 4 most recent visible signals with exact price & time
+            for local_i, sig in visible_sigs[-4:]:
+                is_buy = sig["type"] == "BUY"
+                y_pos = float(lows[local_i]) - price_span * 0.09 if is_buy else float(highs[local_i]) + price_span * 0.09
+                va = "top" if is_buy else "bottom"
+                t_short = sig["time_str"].split(" ")[-2] if " " in sig["time_str"] else sig["time_str"]
+                ax1.annotate(
+                    f"{sig['type']} {t_short}\n${sig['price']}",
+                    xy=(local_i, y_pos),
+                    color="#00e676" if is_buy else "#ff5252",
+                    fontsize=6.5,
+                    fontweight="bold",
+                    ha="center",
+                    va=va,
+                    bbox={"boxstyle": "round,pad=0.18", "facecolor": "#1e222d", "edgecolor": "#363a45", "alpha": 0.88},
+                    zorder=7,
+                )
+
         stop = info.get("suggested_atr_stop")
-        if stop is not None and stop > 0:
+        if stop is not None and stop > 0 and float(lows.min()) * 0.85 <= stop <= float(highs.max()) * 1.15:
             ax1.axhline(stop, color="#ef5350", linestyle=":", linewidth=1.0, alpha=0.85, label=f"2.5x ATR Stop ${stop}")
 
         title = (
-            f"{sym}  ${info['price']} ({info['change_pct']:+.2f}%)   |   "
+            f"{sym} [{interval}]  ${info['price']} ({info['change_pct']:+.2f}%)   |   "
             f"{info['advice']}   |   Risk: {info['risk_level']}   |   RSI: {info['rsi_14']}"
         )
-        ax1.set_title(title, color="#ffffff", fontsize=11, fontweight="bold", loc="left", pad=10)
-        ax1.legend(loc="upper left", facecolor="#1e222d", edgecolor=grid, labelcolor=fg, fontsize=7.5, ncol=4)
+        ax1.set_title(title, color="#ffffff", fontsize=10.5, fontweight="bold", loc="left", pad=10)
+        ax1.legend(loc="upper left", facecolor="#1e222d", edgecolor=grid, labelcolor=fg, fontsize=7.0, ncol=5)
         ax1.set_ylabel("Price ($)", color=fg, fontsize=8.5)
 
         ax2.plot(x, rsv, color="#ab47bc", linewidth=1.2)
@@ -105,7 +155,9 @@ def render_ticker_chart(
 
         step = max(1, len(tail) // 7)
         tick_idx = list(range(0, len(tail), step))
-        tick_labels = [tail.index[i].strftime("%b %d") if hasattr(tail.index[i], "strftime") else str(i) for i in tick_idx]
+        is_intraday = interval.lower() not in ("1d", "d", "1wk", "1mo")
+        fmt = "%b %d %H:%M" if is_intraday else "%b %d"
+        tick_labels = [tail.index[i].strftime(fmt) if hasattr(tail.index[i], "strftime") else str(i) for i in tick_idx]
         ax2.set_xticks(tick_idx)
         ax2.set_xticklabels(tick_labels, rotation=0, color=fg, fontsize=7.5)
 
