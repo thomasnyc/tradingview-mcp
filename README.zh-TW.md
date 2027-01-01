@@ -1,76 +1,77 @@
-> [English](./README.md) | **繁體中文**
+> [English](./README.md) | **廣東話 / 繁體中文**
 
-# TradingView Desktop MCP Server 與 Mag 7 策略套件
+# TradingView Desktop MCP Server 同 Mag 7 策略工具
 
-> **完全不需寫程式：** 你可以直接用白話文請 **Antigravity** 幫你執行、檢查、更新與產生所有報告及 TradingView 設定，完全**不需要**自己打開或修改程式碼。
+> **唔使識寫 Code：** 你直接用廣東話或者英文叫 **Antigravity** 幫你跑報告、睇圖、更新設定就得，完全**唔需要**自己開 Code 改。
 
-這是一個**零外部依賴的 Python 3.12 MCP 伺服器**與**雲端報告工具**，專門追蹤 **`Mag 7 Tech`** 科技七巨頭（`AAPL`、`MSFT`、`NVDA`、`GOOG`、`AMZN`、`META`、`TSLA`），採用**三層加權共識策略**，並於每個交易日固定時間（**美東時間 9am、12pm、4pm、9pm**）產生清楚的**買賣建議、訊號時間、停利 / 止損 / 移動止盈與風險等級**報告。
-
----
-
-## 兩種執行模式
-
-1. **`remote/`（預設 — 適合手機遠端查看，無需 TradingView）**
-   - 透過免費的 Yahoo Finance（`yfinance`）取得盤中資料（預設 `15m`），產生 Buy/Sell 與風險報告及深色 K 線圖（`reports/charts/<TICKER>.png`）。
-   - 直接推送到同一個滾動式 Antigravity 對話，方便在手機 App 上檢視。
-2. **`desktop/`（選用 — 本機 macOS TradingView Desktop）**
-   - 透過安全的本機迴圈埠（`127.0.0.1:9222`）連線至 **TradingView Desktop**，支援 21 個 `tv_*` MCP 工具、7 支 Pine Script v6 策略與即時回測。
-
-> **安全保護規則：** [AGENTS.md](./AGENTS.md) 與 `.agents/rules/protect-existing-state.md` 明確禁止代理程式或 MCP 伺服器在未經確認的情況下修改或刪除任何既有設定、個人資料、版面配置、觀察清單、快訊或腳本。
+呢個係一個**唔使裝額外套件嘅 Python 3.12 MCP 伺服器**加**雲端報告工具**，專門幫你睇實 **`Mag 7 Tech`** 科技七巨頭（`AAPL`、`MSFT`、`NVDA`、`GOOG`、`AMZN`、`META`、`TSLA`），用**三層加權共識策略**，每日 4 個時間（**美東時間 9am、12pm、4pm、9pm**）幫你出份清清楚楚嘅**買賣建議、訊號時間、止賺 / 止蝕 / 移動止賺同風險等級**報告。
 
 ---
 
-## 三層加權策略架構（`-100%` 至 `+100%`）
+## 兩種用法
 
-### 第一層：6 引擎加權進場分數
-| 引擎 | 角色 | 權重 |
+1. **`remote/`（預設 — 手機隨時睇，唔使開 TradingView）**
+   - 用免費 Yahoo Finance（`yfinance`）攞盤中資料（預設 `15m`），自動出 Buy/Sell 同風險報告，仲會畫埋深色 K 線圖（`reports/charts/<TICKER>.png`）。
+   - 直接推送到同一個 Antigravity 對話，用手機 App 就睇到。
+2. **`desktop/`（可選 — 本機 macOS TradingView Desktop）**
+   - 經安全本機 port（`127.0.0.1:9222`）連去你部 Mac 嘅 **TradingView Desktop**，支援 21 個 `tv_*` MCP 工具、7 支 Pine Script v6 策略同真實回測。
+
+> **安全規則：** [AGENTS.md](./AGENTS.md) 同 `.agents/rules/protect-existing-state.md` 寫明唔畀 Agent 或者 MCP 未經你確認就改或者刪任何原有設定、Profile、Layout、Watchlist、Alert 或者 Script。
+
+---
+
+## 三層加權策略架構（`-100%` 到 `+100%`）
+
+### 第一層：6 個引擎加權分數
+| 引擎 | 作用 | 權重 |
 | :--- | :--- | :---: |
-| **Anchored VWAP + 成交量 / 成交額** | 機構防守價位與量能確認 | **25%** |
-| **Supertrend + MACD** | 主要趨勢方向過濾 | **25%** |
-| **相對強弱 vs. `QQQ`** | 強勢龍頭股篩選（Remote 即時抓取） | **15%** |
-| **BB + RSI Regime** | 波動與回調均值回歸 | **15%** |
-| **Squeeze / VCP 突破** | 波動壓縮後突破時機 | **10%** |
+| **Anchored VWAP + 成交量 / 成交額** | 睇大戶防守位同有冇量支持 | **25%** |
+| **Supertrend + MACD** | 大趨勢方向過濾 | **25%** |
+| **相對強弱 vs. `QQQ`** | 揀跑贏大市嘅龍頭股（Remote 即時攞數據） | **15%** |
+| **BB + RSI Regime** | 波動同回調位確認 | **15%** |
+| **Squeeze / VCP 突破** | 橫行壓縮後突破時機 | **10%** |
 | **EMA Pullback (`50/200`)** | 均線回調確認 | **10%** |
 
-- **`≥ +80%`**：**STRONG BUY**（強力買進）
-- **`≥ +60%`**：**BUY**（買進）
-- **`-59% ～ +59%`**：**HOLD / CAUTION**（觀望 / 謹慎）
+- **`≥ +80%`**：**STRONG BUY**（強力買入）
+- **`≥ +60%`**：**BUY**（買入）
+- **`-59% ～ +59%`**：**HOLD / CAUTION**（觀望 / 小心）
 - **`≤ -60%`**：**SELL**（賣出）
 - **`≤ -80%`**：**STRONG SELL**（強力賣出）
 
-### 第二層：財報事件風險門檻（修飾因子）
-- **Remote 與 Desktop 兩版本皆已支援**：檢查未來 **5 天內**是否有財報，並標示 `EARNINGS SOON (YYYY-MM-DD)` 或 `CLEAR`。
+### 第二層：財報事件風險提示（唔計入分數）
+- **Remote 同 Desktop 兩個版本都有**：會自動 check 未來 **5 日內**有冇財報，有就標示 `EARNINGS SOON (YYYY-MM-DD)`，冇就寫 `CLEAR`。
 
-### 第三層：停利、止損與移動止盈
-- **TP1**：`進場價 + 1.5 × ATR`（建議先鎖定部分獲利）
-- **TP2**：`進場價 + 3.0 × ATR`
-- **Prevent Loss / Stop**：`進場價 − 2.5 × ATR`
-- **Trail Exit（移動止盈）**：取 **Supertrend** 與 **Anchored VWAP** 較高且低於現價者，讓強勢趨勢有機會延續至更高報酬比。
+### 第三層：止賺、止蝕同移動止賺
+- **TP1**：`入場價 + 1.5 × ATR`（建議先袋一部分利潤）
+- **TP2**：`入場價 + 3.0 × ATR`
+- **Prevent Loss / Stop**：`入場價 − 2.5 × ATR`
+- **Trail Exit（移動止賺）**：攞 **Supertrend** 同 **Anchored VWAP** 入面較高但低過現價嗰條線，等強勢股有機會食大啲浪。
 
 ---
 
-## TradingView Desktop 雙視窗設定與使用方式
+## TradingView Desktop 雙視窗設定同點睇
 
 1. **將單一整合儀表板加入 My scripts**
-   - 開啟 **TradingView Desktop** → **Pine Editor** → 貼上 [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → 點選 **Save**。
-2. **建議的雙視窗（`1D`）配置**
-   - **左視窗 (`1D` — `Mag 7 Weighted 3-Layer Dashboard (v6)`)**：顯示加權總分、`EMA 50/200`、**Anchored VWAP**、**Supertrend**、`BUY`/`SELL` 標籤與右上角 11 列儀表板（含 6 個引擎狀態與 `TP1`/`TP2`/`Stop`/`Trail Exit`）。
-   - **右視窗 (`1D` — `Mag 7 #3 - BB RSI Regime (v6)`)**：作為二次確認工具，確認是否處於健康回調位置，避免追高。
-3. **每日 30 秒檢查流程**
-   - 依序點選右側 **`Mag 7 Tech`** 觀察清單中的 7 檔股票，兩側視窗會同步切換。當左視窗發出 `BUY` / `STRONG BUY` 且右視窗同步確認時，訊號可信度最高。
+   - 開 **TradingView Desktop** → **Pine Editor** → 貼上 [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → 撳 **Save** → **Add to chart**（亦可以直接叫 Antigravity 幫你存入 **My scripts**）。
+   - 全部 7 支 `.pine` 腳本都放喺 `desktop/pine/`（`mag7_01` 到 `mag7_07`）。
+2. **建議嘅雙視窗（`1D`）擺法**
+   - **左邊視窗 (`1D` — `Mag 7 Weighted 3-Layer Dashboard (v6)`)**：睇總分、`EMA 50/200`、**Anchored VWAP**、**Supertrend**、`BUY`/`SELL` 標籤同右上角 11 行表（一次過睇晒 6 個引擎同 `TP1`/`TP2`/`Stop`/`Trail Exit`）。
+   - **右邊視窗 (`1D` — `Mag 7 #3 - BB RSI Regime (v6)`)**：做二次確認，睇吓係咪靚嘅回調位，唔好亂追高。
+3. **每日 30 秒睇盤流程**
+   - 喺右邊 **`Mag 7 Tech`** watchlist 逐隻撳落去，左右兩個圖會同步轉。左邊出 `BUY` / `STRONG BUY` 而右邊又確認回調企穩，信心就最高。
 
 ---
 
 ## 快速安裝
 
-### 選項 A：Remote 版本（無需 TradingView）
+### 方案 A：Remote 版（唔使開 TradingView）
 ```bash
 git clone https://github.com/thomasnyc/tradingview-mcp.git
 cd tradingview-mcp
 uv run --with yfinance --with pandas --with matplotlib python3 remote/free_market_report.py
 ```
 
-### 選項 B：Desktop 版本（macOS + TradingView Desktop）
+### 方案 B：Desktop 版（macOS + TradingView Desktop）
 ```bash
 git clone https://github.com/thomasnyc/tradingview-mcp.git
 cd tradingview-mcp
@@ -78,13 +79,13 @@ cd tradingview-mcp
 python3 -m unittest discover -s desktop/tests -v
 python3 desktop/scripts/generate_watchlist_report.py
 ```
-**Pine Script 安裝步驟：**
-1. 所有 7 支 Pine Script v6 檔案皆位於 `desktop/pine/`（`mag7_01` ～ `mag7_07`）。
-2. 開啟 **TradingView Desktop** → **Pine Editor** → 貼上 [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → 點選 **Save** → **Add to chart**（也可以直接請 Antigravity 幫你存入 **My scripts**）。
+**加 Pine Script 步驟：**
+1. 全部 7 支 Pine Script v6 喺 `desktop/pine/`。
+2. 開 **TradingView Desktop** → **Pine Editor** → 貼上 [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → 撳 **Save** → **Add to chart**（或者直接叫 Antigravity 幫你搞掂）。
 
 ---
 
-## 授權與風險免責聲明
+## 授權同免責聲明
 
-- **授權條款**：Apache License 2.0（`Copyright 2026 thomasnyc`）
-- **免責聲明**：本專案僅提供自動化技術分析工具，不構成任何投資建議。所有訊號與價位均不保證未來獲利，亦無法防範盤後或財報跳空風險。
+- **授權**：Apache License 2.0（`Copyright 2026 thomasnyc`）
+- **免責聲明**：呢個工具純粹係自動化技術分析，唔係投資建議。任何訊號同價位都唔保證賺錢，亦防唔到盤後或者財報跳空風險。
