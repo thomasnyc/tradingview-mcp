@@ -213,9 +213,9 @@ When cloning this repository onto a macOS machine with `/Applications/TradingVie
   {
     "mcpServers": {
       "tradingview-desktop": {
-        "command": "/usr/bin/ruby",
+        "command": "~/.local/bin/python3",
         "args": [
-          "<PATH_TO_REPO>/server.rb"
+          "<PATH_TO_REPO>/desktop/server.py"
         ],
         "env": {
           "TV_CDP_HOST": "127.0.0.1",
@@ -266,7 +266,7 @@ Reload Antigravity (or check **Additional Options (...) → MCP Servers**) to mo
 | `tv_get_pine_code` | Read code from an open Monaco Pine Editor panel |
 | `tv_set_pine_code` | Replace code in an open Monaco Pine Editor panel |
 | `tv_get_alerts` | Inspect active and stopped alerts in the Alerts sidebar |
-| `tv_watchlist_report` | Scan all unique tickers across watchlists (default: `Mag 7 Tech` + `Tech`), compute 3-engine Buy/Sell advice, RSI, ATR%, 200D EMA distance, ATR stop, 20D support/resistance, and Risk Level (`LOW` / `MODERATE` / `HIGH` / `EXTREME`) |
+| `tv_watchlist_report` | Scan all unique tickers in `Mag 7 Tech` (7 stocks), compute 6-engine weighted score (`-100%..+100%`), Buy/Sell advice, RSI, ATR%, 200D EMA distance, ATR stop, Trail Exit, Event Risk, 20D support/resistance, and Risk Level (`LOW` / `MODERATE` / `HIGH` / `EXTREME`) |
 | `tv_screenshot` | Capture a PNG screenshot of the chart/tab (returned as an MCP `image/png` block and optionally saved to `save_path`) |
 | `tv_click_text` | Find and click a visible button, tab, or menu item matching text |
 | `tv_press_key` | Dispatch a keyboard key press (`Enter`, `Escape`, `ArrowDown`, etc.) with optional modifiers |
@@ -331,7 +331,7 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
   - **12:00 PM ET** — Midday intrabar check (*note: `1D` candle is still forming intrabar*)
   - **4:00 PM ET** — **Market Close check** (*authoritative `1D` bar-close confirmation for swing entries/exits*)
   - **9:00 PM ET** — Evening wrap-up & next-session game plan
-- **Stocks Covered**: Dynamically combines and deduplicates `"Mag 7 Tech"` + `"Tech"` watchlists (currently 14 stocks: `AAPL`, `MSFT`, `NVDA`, `GOOG`, `AMZN`, `META`, `TSLA`, `WDC`, `TSM`, `IBM`, `MU`, `STX`, `AVGO`, `SNDK`).
+- **Stocks Covered**: **`Mag 7 Tech`** watchlist (7 stocks: `AAPL`, `MSFT`, `NVDA`, `GOOG`, `AMZN`, `META`, `TSLA`), sorted from **STRONG BUY** down to **STRONG SELL**.
 - **Outputs**:
   - Rolling Antigravity automation thread (`--reuse-conversation`) highlighting **signal upgrades/downgrades, risk-level shifts, and >2% price moves** since the previous check.
   - Dated Markdown archive: `reports/YYYY-MM-DD/HHMM_tech_watchlist_report.md` and `reports/latest_report.md` (git-ignored by default so personal run logs aren't accidentally committed).
@@ -341,14 +341,23 @@ Single indicators fail when market regimes shift—a trend indicator gets choppe
   ```
 
 ### Advice & Quantitative Risk Rubric
-- **Buy / Sell Consensus Score (`-3` to `+3` across EMA Pullback, Supertrend+MACD, and BB+RSI)**:
-  - `+3`: **`STRONG BUY (3/3)`** (*capped at `HOLD (OVERBOUGHT 3/3)` if `RSI(14) >= 75`*)
-  - `+2`: **`BUY (2/3)`** (*capped at `HOLD (EXTENDED 2/3)` if `RSI(14) >= 75`*)
-  - `+1`: **`HOLD / BUY DIPS (1/3)`**
-  - `0`: **`HOLD / WAIT (0/3)`**
-  - `-1`: **`CAUTION / TRIM (-1/3)`**
-  - `-2`: **`SELL (-2/3)`**
-  - `-3`: **`STRONG SELL (-3/3)`**
+- **6-Engine Weighted Score (`-100%` to `+100%`):**
+  - **Anchored VWAP + Volume/Turnover:** `25%`
+  - **Supertrend + MACD:** `25%`
+  - **Relative Strength vs. `QQQ`:** `15%` *(live on Remote)*
+  - **BB + RSI Regime:** `15%`
+  - **Squeeze / VCP Breakout:** `10%`
+  - **EMA Pullback (`50/200`):** `10%`
+- **Action Thresholds:**
+  - `≥ +80%`: **`STRONG BUY`** (*capped at `HOLD (OVERBOUGHT)` if `RSI(14) >= 75`*)
+  - `+60%` to `+79%`: **`BUY`** (*capped at `HOLD (EXTENDED)` if `RSI(14) >= 75`*)
+  - `+20%` to `+59%`: **`HOLD / BUY DIPS`**
+  - `-19%` to `+19%`: **`HOLD / WAIT`**
+  - `-59%` to `-20%`: **`CAUTION / TRIM`**
+  - `-79%` to `-60%`: **`SELL`**
+  - `≤ -80%`: **`STRONG SELL`**
+- **Layer 2 (Earnings Event-Risk Gate):** Flags `EARNINGS SOON (YYYY-MM-DD)` when earnings are within 5 days, else `CLEAR` (enabled on both Remote and Desktop).
+- **Layer 3 (Targets & Trailing Exit):** `TP1` (`1.5× ATR`), `TP2` (`3.0× ATR`), `Prevent Loss / Stop` (`2.5× ATR`), and **`Trail Exit`** (higher of `Supertrend` or rising `AVWAP` below price).
 - **Risk Level (`LOW` / `MODERATE` / `HIGH` / `EXTREME`)**:
   - Daily volatility `ATR(14) / Price`: `>= 4.5%` (+3), `3.0%–4.49%` (+2), `2.0%–2.99%` (+1), `< 2.0%` (0)
   - Macro trend: `Price < 200D EMA` (+2) or `> +25%` extended above `200D EMA` (+1)
@@ -377,7 +386,7 @@ Most of this project **works on TradingView Free**:
 | Feature | Works on Free? | Free Plan Limit | How to Run It on Free |
 | --- | :---: | --- | --- |
 | **Python MCP Server (`server.py`)** | **Yes** | No limit | Works identically over local CDP (`127.0.0.1:9222`). |
-| **All 5 Pine Script v6 Strategies** | **Yes** | 2 indicators/chart | `Mag 7 Triple Consensus + Alerts (v6)` uses only **1 slot**, leaving 1 slot free. |
+| **All 7 Pine Script v6 Strategies** | **Yes** | 2 indicators/chart | `Mag 7 Weighted 3-Layer Dashboard (v6)` uses only **1 slot**, leaving 1 slot free. |
 | **Real `1D` Strategy Backtests** | **Yes** | Standard bar history | Run one strategy at a time on a single pane. |
 | **4x-Daily Buy/Sell & Risk Reports** | **Yes** | No limit | `tv_watchlist_report` scans symbols sequentially on 1 chart — unlimited stocks. |
 | **Saved Layouts & Split Panes** | Partial | **1 layout, 1 chart/tab** | Use a single-pane layout instead of a 2-pane split view. |
