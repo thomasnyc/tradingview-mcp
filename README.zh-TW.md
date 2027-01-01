@@ -2,6 +2,8 @@
 
 # TradingView Desktop MCP Server 與 Mag 7 策略套件
 
+> **完全不需寫程式：** 你可以直接用白話文請 **Antigravity** 幫你執行、檢查、更新與產生所有報告及 TradingView 設定，完全**不需要**自己打開或修改程式碼。
+
 這是一個**零外部依賴的 Python 3.12 MCP 伺服器**與**雲端報告工具**，專門追蹤 **`Mag 7 Tech`** 科技七巨頭（`AAPL`、`MSFT`、`NVDA`、`GOOG`、`AMZN`、`META`、`TSLA`），採用**三層加權共識策略**，並於每個交易日固定時間（**美東時間 9am、12pm、4pm、9pm**）產生清楚的**買賣建議、訊號時間、停利 / 止損 / 移動止盈與風險等級**報告。
 
 ---
@@ -37,7 +39,7 @@
 - **`≤ -80%`**：**STRONG SELL**（強力賣出）
 
 ### 第二層：財報事件風險門檻（修飾因子）
-- `remote/` 會檢查未來 **5 天內**是否有財報，並標示 `EARNINGS SOON (YYYY-MM-DD)` 或 `CLEAR`。
+- **Remote 與 Desktop 兩版本皆已支援**：檢查未來 **5 天內**是否有財報，並標示 `EARNINGS SOON (YYYY-MM-DD)` 或 `CLEAR`。
 
 ### 第三層：停利、止損與移動止盈
 - **TP1**：`進場價 + 1.5 × ATR`（建議先鎖定部分獲利）
@@ -76,6 +78,9 @@ cd tradingview-mcp
 python3 -m unittest discover -s desktop/tests -v
 python3 desktop/scripts/generate_watchlist_report.py
 ```
+**Pine Script 安裝步驟：**
+1. 所有 7 支 Pine Script v6 檔案皆位於 `desktop/pine/`（`mag7_01` ～ `mag7_07`）。
+2. 開啟 **TradingView Desktop** → **Pine Editor** → 貼上 [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → 點選 **Save** → **Add to chart**（也可以直接請 Antigravity 幫你存入 **My scripts**）。
 
 ---
 

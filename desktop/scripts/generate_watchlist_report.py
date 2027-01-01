@@ -14,6 +14,29 @@ from tv_mcp.cdp_client import CDPClient  # noqa: E402
 from tv_mcp.tradingview_tools import TradingViewTools  # noqa: E402
 
 
+def check_event_risk(symbol: str) -> str:
+    """Layer 2: Best-effort earnings proximity check (within 5 days). Falls back to CLEAR if yfinance is unavailable."""
+    clean = symbol.split(":")[-1].strip().upper()
+    try:
+        import yfinance as yf  # type: ignore
+
+        cal = yf.Ticker(clean).calendar
+        if not cal or not isinstance(cal, dict):
+            return "CLEAR"
+        edates = cal.get("Earnings Date")
+        if not edates:
+            return "CLEAR"
+        today = datetime.now().astimezone().date()
+        for ed in edates:
+            ed_date = ed.date() if hasattr(ed, "date") else ed
+            days_away = (ed_date - today).days
+            if 0 <= days_away <= 5:
+                return f"EARNINGS SOON ({ed_date})"
+    except Exception:
+        pass
+    return "CLEAR"
+
+
 def main() -> None:
     watchlists = sys.argv[1:] if len(sys.argv) > 1 else ["Mag 7 Tech"]
     cdp = CDPClient(timeout=60)
@@ -24,6 +47,9 @@ def main() -> None:
         tools.tv_launch({"restart": True, "wait_seconds": 20})
 
     report = tools.tv_watchlist_report({"watchlists": watchlists})
+    for s in report.get("stocks", []):
+        if "error" not in s:
+            s["event_risk"] = check_event_risk(s["symbol"])
 
     now = datetime.now().astimezone()
     day_dir = REPO_ROOT.parent / "reports" / now.strftime("%Y-%m-%d")

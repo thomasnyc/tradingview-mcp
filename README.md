@@ -2,6 +2,8 @@
 
 # TradingView Desktop MCP Server & Magnificent 7 Strategy Suite
 
+> **No Coding Required:** You can ask **Antigravity** to run, inspect, update, and generate all reports and TradingView setups for you in plain English — you do **not** need to open or edit any code yourself.
+
 A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches the **Mag 7 Tech** watchlist, evaluates a **3-layer weighted consensus architecture** (**Entry:** `25%` AVWAP+Vol · `25%` Supertrend+MACD · `15%` RS vs QQQ · `15%` BB+RSI · `10%` Squeeze/VCP · `10%` EMA Pullback; **Risk Gate:** Earnings proximity; **Exit:** Trailing Supertrend/AVWAP exit after TP1), and generates clear **Buy / Hold / Sell, Signal Timestamp, Take Profit / Stop Loss & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
 
 ---
@@ -88,7 +90,10 @@ flowchart LR
    ```bash
    ./desktop/launch_tradingview.sh --restart
    ```
-4. **Verify everything works:**
+4. **Add the Pine Script v6 dashboard to TradingView Desktop:**
+   - Open **TradingView Desktop** → **Pine Editor** → open or paste [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → click **Save** → click **Add to chart** *(or ask Antigravity to save it directly into your **My scripts** via `tv_save_pine_script`)*.
+   - All 7 ready-to-use `.pine` files live in `desktop/pine/` (`mag7_01` through `mag7_07`).
+5. **Verify everything works:**
    ```bash
    python3 -m unittest discover -s desktop/tests -v
    python3 desktop/scripts/generate_watchlist_report.py
