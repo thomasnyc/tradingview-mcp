@@ -1,6 +1,6 @@
 # TradingView Desktop MCP Server & Magnificent 7 Strategy Suite
 
-A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches top tech stocks (**Mag 7 + Tech**), evaluates **3 complementary trading strategies**, and gives clear **Buy / Hold / Sell & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
+A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches the **Mag 7 Tech** watchlist, evaluates a **4-engine weighted consensus strategy (`30%` AVWAP+Vol · `30%` Supertrend+MACD · `20%` BB+RSI · `20%` EMA Pullback)**, and generates clear **Buy / Hold / Sell, Signal Timestamp, Take Profit / Stop Loss & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
 
 ---
 
@@ -46,7 +46,8 @@ flowchart LR
 
 | Question | `remote/` (Default) | `desktop/` (Optional) |
 | --- | --- | --- |
-| **Same 3-Strategy Signal Logic?** | **Yes** — EMA Pullback + Supertrend/MACD + BB/RSI (`-3` to `+3`) | **Yes** — identical 3-engine consensus (`-3` to `+3`) |
+| **Same 4-Engine Weighted Signal Logic?** | **Yes** — AVWAP+Vol (`30%`) + Supertrend/MACD (`30%`) + BB/RSI (`20%`) + EMA Pullback (`20%`), `-100%` to `+100%` | **Yes** — identical 4-engine weighted consensus (`-100%` to `+100%`) |
+| **Action Thresholds** | `≥ +80%` Strong Buy · `≥ +60%` Buy · `-59%..+59%` Hold/Caution · `≤ -60%` Sell · `≤ -80%` Strong Sell | Identical |
 | **Same Risk Level Rubric?** | **Yes** — `LOW` / `MODERATE` / `HIGH` / `EXTREME`, `2.5× ATR` stop, `RSI >= 75` cap | **Yes** — identical risk scoring and stop rules |
 | **Full Historical Backtests?** | No — live daily scanning & charts only (18 months of bars) | **Yes** — real TradingView Strategy Tester (2020–2026, `0.05%` commission, `1` tick slippage, Profit Factor, Win Rate, Max DD) across all 5 Pine scripts |
 | **Data Feed** | Yahoo Finance (`yfinance`, free, no account) | TradingView `BATS` feed (requires Free or Essential account) |

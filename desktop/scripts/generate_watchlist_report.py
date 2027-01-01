@@ -49,7 +49,7 @@ def main() -> None:
     buy_stocks = [
         s
         for s in report["stocks"]
-        if "error" not in s and isinstance(s.get("score"), (int, float)) and s["score"] >= 2 and "BUY" in str(s.get("advice", ""))
+        if "error" not in s and isinstance(s.get("weighted_score"), (int, float)) and s["weighted_score"] >= 60 and "BUY" in str(s.get("advice", ""))
     ]
     buy_section = [
         "## Buy Signals — Take Profit & Prevent Loss Plan",
@@ -85,9 +85,11 @@ def main() -> None:
                 bull_list.append("Supertrend + MACD (`BULL`)")
             if eng.get("bb_rsi") == "BULL":
                 bull_list.append("BB + RSI (`BULL`)")
+            if eng.get("avwap_vol") == "BULL":
+                bull_list.append(f"AVWAP `${s.get('avwap')}` + Vol `{s.get('vol_ratio')}x` (`BULL`)")
             reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
             buy_section.append(
-                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/3`, RSI `{s.get('rsi_14')}`): "
+                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/4`, RSI `{s.get('rsi_14')}`): "
                 f"{reasons_txt}; Risk **{s.get('risk_level')}**."
             )
 
@@ -113,7 +115,8 @@ def main() -> None:
         reasons = ", ".join(s.get("risk_reasons") or []) or "normal volatility & trend regime"
         lines.append(
             f"- **`{s['symbol']}`** — **{s['advice']}** | "
-            f"Engines: EMA=`{eng.get('ema_pullback')}`, ST+MACD=`{eng.get('supertrend_macd')}`, BB+RSI=`{eng.get('bb_rsi')}` | "
+            f"Engines: EMA=`{eng.get('ema_pullback')}`, ST+MACD=`{eng.get('supertrend_macd')}`, BB+RSI=`{eng.get('bb_rsi')}`, AVWAP+Vol=`{eng.get('avwap_vol')}` | "
+            f"AVWAP=`${s.get('avwap')}`, Vol=`{s.get('vol_ratio')}x` | "
             f"Risk: **{s['risk_level']}** ({reasons})"
         )
 

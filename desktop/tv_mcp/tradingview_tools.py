@@ -981,17 +981,17 @@ class TradingViewTools:
             if isinstance(part, list):
                 stocks.extend(part)
 
-        stocks.sort(key=lambda s: (1 if "error" in s else 0, -(s.get("score") if isinstance(s.get("score"), (int, float)) else -99), -(s.get("rsi_14") if isinstance(s.get("rsi_14"), (int, float)) else 0)))
+        stocks.sort(key=lambda s: (1 if "error" in s else 0, -(s.get("weighted_score") if isinstance(s.get("weighted_score"), (int, float)) else -999), -(s.get("rsi_14") if isinstance(s.get("rsi_14"), (int, float)) else 0)))
 
         buy_count = sum(
             1
             for s in stocks
-            if isinstance(s.get("score"), (int, float))
-            and s["score"] >= 2
+            if isinstance(s.get("weighted_score"), (int, float))
+            and s["weighted_score"] >= 60
             and "BUY" in str(s.get("advice", ""))
         )
         sell_count = sum(
-            1 for s in stocks if isinstance(s.get("score"), (int, float)) and s["score"] <= -1
+            1 for s in stocks if isinstance(s.get("weighted_score"), (int, float)) and s["weighted_score"] <= -20
         )
         hold_count = len(stocks) - buy_count - sell_count
         high_risk = sum(1 for s in stocks if s.get("risk_level") in ("HIGH", "EXTREME"))

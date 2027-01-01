@@ -162,7 +162,22 @@
     const stVal = stArr[n];
     const stDir = stDirArr[n]; // -1 bullish, +1 bearish
 
-    // 3-Strategy Engines (matches Mag 7 Triple Consensus Pine v6)
+    // 4th Engine: Anchored VWAP (20-bar swing low anchor) + Volume / Turnover
+    const winStart = Math.max(0, n - 19);
+    let anchorIdx = winStart;
+    for (let k = winStart + 1; k <= n; k++) {
+      if (raw[k].l < raw[anchorIdx].l) anchorIdx = k;
+    }
+    let pvSum = 0, vSum = 0;
+    for (let k = anchorIdx; k <= n; k++) {
+      const tp = (raw[k].h + raw[k].l + raw[k].c) / 3;
+      pvSum += tp * raw[k].v;
+      vSum += raw[k].v;
+    }
+    const avwap = vSum > 0 ? pvSum / vSum : cur.c;
+    const volRatio = volAvg20 > 0 ? cur.v / volAvg20 : 1.0;
+
+    // 4-Strategy Engines (3-strategy consensus + Anchored VWAP & Volume/Turnover)
     const e1Bull = cur.c > ema200 && ema50 > ema200 && (rsiLow5 <= 45.0 || rsi > 50.0);
     const e1Bear = cur.c < ema200 && rsi < 48.0;
     const s1 = e1Bull ? 1 : e1Bear ? -1 : 0;
@@ -175,15 +190,21 @@
     const e3Bear = cur.c < basis && rsi < 46.0 && (cur.c < ema200 || cur.c < lowerBB || cur.v > volAvg20);
     const s3 = e3Bull ? 1 : e3Bear ? -1 : 0;
 
-    const score = s1 + s2 + s3;
+    const e4Bull = cur.c > avwap && (cur.c > ema200 || volRatio >= 1.0);
+    const e4Bear = cur.c < avwap && volRatio >= 1.0;
+    const s4 = e4Bull ? 1 : e4Bear ? -1 : 0;
 
-    let advice = "HOLD / WAIT";
-    if (score === 3) advice = rsi >= 75 ? "HOLD (OVERBOUGHT 3/3)" : "STRONG BUY (3/3)";
-    else if (score === 2) advice = rsi >= 75 ? "HOLD (EXTENDED 2/3)" : "BUY (2/3)";
-    else if (score === 1) advice = "HOLD / BUY DIPS (1/3)";
-    else if (score === -1) advice = "CAUTION / TRIM (-1/3)";
-    else if (score === -2) advice = "SELL (-2/3)";
-    else if (score === -3) advice = "STRONG SELL (-3/3)";
+    const score = s1 + s2 + s3 + s4;
+    const weightedScore = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20;
+    const wTag = (weightedScore >= 0 ? "+" : "") + weightedScore + "%";
+
+    let advice = "HOLD / WAIT (" + wTag + ")";
+    if (weightedScore >= 80) advice = rsi >= 75 ? "HOLD (OVERBOUGHT " + wTag + ")" : "STRONG BUY (" + wTag + ")";
+    else if (weightedScore >= 60) advice = rsi >= 75 ? "HOLD (EXTENDED " + wTag + ")" : "BUY (" + wTag + ")";
+    else if (weightedScore >= 20) advice = "HOLD / BUY DIPS (" + wTag + ")";
+    else if (weightedScore <= -80) advice = "STRONG SELL (" + wTag + ")";
+    else if (weightedScore <= -60) advice = "SELL (" + wTag + ")";
+    else if (weightedScore <= -20) advice = "CAUTION / TRIM (" + wTag + ")";
 
     // Quantitative Risk Scoring
     const atrPct = (atr / cur.c) * 100;
@@ -217,12 +238,16 @@
       change_pct: +chgPct.toFixed(2),
       advice,
       score,
+      weighted_score: weightedScore,
       signal_time: fmtBarTime(cur.t),
       engines: {
         ema_pullback: s1 === 1 ? "BULL" : s1 === -1 ? "BEAR" : "WAIT",
         supertrend_macd: s2 === 1 ? "BULL" : s2 === -1 ? "BEAR" : "WAIT",
-        bb_rsi: s3 === 1 ? "BULL" : s3 === -1 ? "BEAR" : "WAIT"
+        bb_rsi: s3 === 1 ? "BULL" : s3 === -1 ? "BEAR" : "WAIT",
+        avwap_vol: s4 === 1 ? "BULL" : s4 === -1 ? "BEAR" : "WAIT"
       },
+      avwap: +avwap.toFixed(2),
+      vol_ratio: +volRatio.toFixed(2),
       risk_level: riskLevel,
       risk_points: riskPts,
       risk_reasons: riskReasons,

@@ -168,13 +168,20 @@ def analyze_symbol(
     vol_avg20 = vol.rolling(20).mean()
     rsi_low5 = rsi.rolling(5).min()
 
-    # Compute exact bar-by-bar 3-strategy consensus & state-latched BUY/SELL timestamps
+    # Compute exact bar-by-bar 4-strategy consensus & state-latched BUY/SELL timestamps
     signals: list[dict[str, Any]] = []
     signal_state = 0
     last_buy_i = -999
     last_sell_i = -999
     scores: list[int] = []
-    last_s = (0, 0, 0)
+    last_s = (0, 0, 0, 0)
+    last_avwap = float(close.iloc[-1])
+    last_vol_ratio = 1.0
+
+    tp = (df["High"] + df["Low"] + df["Close"]) / 3.0
+    tp_l = tp.tolist()
+    low_l = df["Low"].tolist()
+    vol_l = vol.tolist()
 
     for i in range(len(df)):
         ci = float(close.iloc[i])
@@ -190,17 +197,29 @@ def analyze_symbol(
         vi = float(vol.iloc[i])
         vai = float(vol_avg20.iloc[i]) if not pd.isna(vol_avg20.iloc[i]) else 0.0
 
+        # 4th engine: Anchored VWAP (20-bar swing low anchor) + Volume/Turnover
+        win_start = max(0, i - 19)
+        anchor_idx = min(range(win_start, i + 1), key=lambda k: low_l[k])
+        pv_sum = sum(tp_l[k] * vol_l[k] for k in range(anchor_idx, i + 1))
+        v_sum = sum(vol_l[k] for k in range(anchor_idx, i + 1))
+        avwapi = (pv_sum / v_sum) if v_sum > 0 else ci
+        vol_ratio = (vi / vai) if vai > 0 else 1.0
+        last_avwap = avwapi
+        last_vol_ratio = vol_ratio
+
         s1 = 1 if (ci > e200i and e50i > e200i and (rl5i <= 45.0 or ri > 50.0)) else (-1 if (ci < e200i and ri < 48.0) else 0)
         s2 = 1 if (ci > e200i and sdi < 0 and ri > 50.0 and mhi > 0) else (-1 if (sdi > 0 and (ci < e200i or (ri < 48.0 and mhi < 0))) else 0)
         s3 = 1 if (ci > e200i and ((ci > bi and ri > 52.0) or (li <= lbi and ci > lbi and ri <= 42.0))) else (-1 if (ci < bi and ri < 46.0 and (ci < e200i or ci < lbi or vi > vai)) else 0)
-        sc = s1 + s2 + s3
+        s4 = 1 if (ci > avwapi and (ci > e200i or vol_ratio >= 1.0)) else (-1 if (ci < avwapi and vol_ratio >= 1.0) else 0)
+        sc = s1 + s2 + s3 + s4
+        wsc = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20
         scores.append(sc)
-        last_s = (s1, s2, s3)
+        last_s = (s1, s2, s3, s4)
 
         if i < 50:
             continue
 
-        if sc >= min_consensus and signal_state <= 0 and (i - last_buy_i >= cooldown_bars):
+        if wsc >= 60 and signal_state <= 0 and (i - last_buy_i >= cooldown_bars):
             signal_state = 1
             last_buy_i = i
             ai = float(atr.iloc[i]) if not pd.isna(atr.iloc[i]) else 0.0
@@ -214,8 +233,9 @@ def analyze_symbol(
                     "bar_idx": i,
                     "symbol": sym,
                     "type": "BUY",
-                    "strength": "STRONG BUY" if sc == 3 else "BUY",
+                    "strength": "STRONG BUY" if wsc >= 80 else "BUY",
                     "score": sc,
+                    "weighted_score": wsc,
                     "price": round(ci, 2),
                     "rsi": round(ri, 1),
                     "take_profit_1": sig_tp1,
@@ -225,7 +245,7 @@ def analyze_symbol(
                     "time_str": format_bar_time(df.index[i], is_intraday),
                 }
             )
-        elif sc <= -min_consensus and signal_state >= 0 and (i - last_sell_i >= cooldown_bars):
+        elif wsc <= -60 and signal_state >= 0 and (i - last_sell_i >= cooldown_bars):
             signal_state = -1
             last_sell_i = i
             signals.append(
@@ -233,8 +253,9 @@ def analyze_symbol(
                     "bar_idx": i,
                     "symbol": sym,
                     "type": "SELL",
-                    "strength": "STRONG SELL" if sc == -3 else "SELL",
+                    "strength": "STRONG SELL" if wsc <= -80 else "SELL",
                     "score": sc,
+                    "weighted_score": wsc,
                     "price": round(ci, 2),
                     "rsi": round(ri, 1),
                     "time_str": format_bar_time(df.index[i], is_intraday),
@@ -250,21 +271,22 @@ def analyze_symbol(
     support_20d = float(df["Low"].iloc[-20:].min())
     resist_20d = float(df["High"].iloc[-20:].max())
     score = scores[-1]
-    s1, s2, s3 = last_s
+    s1, s2, s3, s4 = last_s
+    weighted_score = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20
 
-    advice = "HOLD / WAIT"
-    if score == 3:
-        advice = "HOLD (OVERBOUGHT 3/3)" if r >= 75 else "STRONG BUY (3/3)"
-    elif score == 2:
-        advice = "HOLD (EXTENDED 2/3)" if r >= 75 else "BUY (2/3)"
-    elif score == 1:
-        advice = "HOLD / BUY DIPS (1/3)"
-    elif score == -1:
-        advice = "CAUTION / TRIM (-1/3)"
-    elif score == -2:
-        advice = "SELL (-2/3)"
-    elif score == -3:
-        advice = "STRONG SELL (-3/3)"
+    advice = f"HOLD / WAIT ({weighted_score:+d}%)"
+    if weighted_score >= 80:
+        advice = f"HOLD (OVERBOUGHT {weighted_score:+d}%)" if r >= 75 else f"STRONG BUY ({weighted_score:+d}%)"
+    elif weighted_score >= 60:
+        advice = f"HOLD (EXTENDED {weighted_score:+d}%)" if r >= 75 else f"BUY ({weighted_score:+d}%)"
+    elif weighted_score >= 20:
+        advice = f"HOLD / BUY DIPS ({weighted_score:+d}%)"
+    elif weighted_score <= -80:
+        advice = f"STRONG SELL ({weighted_score:+d}%)"
+    elif weighted_score <= -60:
+        advice = f"SELL ({weighted_score:+d}%)"
+    elif weighted_score <= -20:
+        advice = f"CAUTION / TRIM ({weighted_score:+d}%)"
 
     atr_pct = (a / c) * 100.0 if c else 0.0
     dist_e200 = ((c - e200) / e200) * 100.0 if e200 else 0.0
@@ -319,13 +341,17 @@ def analyze_symbol(
         "change_pct": round(chg_pct, 2),
         "advice": advice,
         "score": score,
+        "weighted_score": weighted_score,
         "last_signal": last_sig_str,
         "recent_signals": signals[-5:],
         "engines": {
             "ema_pullback": "BULL" if s1 == 1 else ("BEAR" if s1 == -1 else "WAIT"),
             "supertrend_macd": "BULL" if s2 == 1 else ("BEAR" if s2 == -1 else "WAIT"),
             "bb_rsi": "BULL" if s3 == 1 else ("BEAR" if s3 == -1 else "WAIT"),
+            "avwap_vol": "BULL" if s4 == 1 else ("BEAR" if s4 == -1 else "WAIT"),
         },
+        "avwap": round(last_avwap, 2),
+        "vol_ratio": round(last_vol_ratio, 2),
         "risk_level": risk_level,
         "risk_reasons": reasons,
         "rsi_14": round(r, 1),
@@ -355,7 +381,7 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
         stocks,
         key=lambda s: (
             1 if "error" in s else 0,
-            -(s.get("score") if isinstance(s.get("score"), (int, float)) else -99),
+            -(s.get("weighted_score") if isinstance(s.get("weighted_score"), (int, float)) else -999),
             -(s.get("rsi_14") if isinstance(s.get("rsi_14"), (int, float)) else 0),
         ),
     )
@@ -388,7 +414,7 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
         for ev in all_events[:20]:
             lines.append(
                 f"| `{ev['time_str']}` | **`{ev['symbol']}`** | **{ev['strength']}** | "
-                f"${ev['price']} | {ev['score']:+d}/3 | {ev['rsi']} |"
+                f"${ev['price']} | {ev['score']:+d}/4 | {ev['rsi']} |"
             )
     else:
         lines.append("| — | — | No recent BUY/SELL flips | — | — | — |")
@@ -450,9 +476,11 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
                 bull_list.append("Supertrend + MACD (`BULL`)")
             if eng.get("bb_rsi") == "BULL":
                 bull_list.append("BB + RSI (`BULL`)")
+            if eng.get("avwap_vol") == "BULL":
+                bull_list.append(f"AVWAP `${s.get('avwap')}` + Vol `{s.get('vol_ratio')}x` (`BULL`)")
             reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
             lines.append(
-                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/3`, RSI `{s.get('rsi_14')}`): "
+                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/4`, RSI `{s.get('rsi_14')}`): "
                 f"{reasons_txt}; Risk **{s.get('risk_level')}**."
             )
 
