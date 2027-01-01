@@ -102,6 +102,17 @@ flowchart LR
 3. **Syncing updates after pulling from Git:**
    - Run `git pull`, reopen the updated `.pine` file in **Pine Editor**, click **Save** (or re-run `tv_save_pine_script` with explicit confirmation), and click **Save layout** in TradingView.
 
+#### How to Read & Use Both Panels Together
+1. **Left Panel (`1D` — `Mag 7 Weighted 3-Layer Dashboard (v6)`):** Start here for the big-picture decision.
+   - Check the top-right table's **overall score**: `≥ +80%` **STRONG BUY**, `≥ +60%` **BUY**, `-59%..+59%` **HOLD / CAUTION**, `≤ -60%` **SELL**, `≤ -80%` **STRONG SELL**.
+   - Check the **6 engine rows** to see *why* it fired (`AVWAP+Vol`, `ST+MACD`, `RS vs QQQ`, `BB+RSI`, `Squeeze/VCP`, `EMA Pullback`).
+   - Note your **4 key price levels**: `TP1 (1.5× ATR)`, `TP2 (3.0× ATR)`, `Stop (2.5× ATR)`, and **`Trail Exit (ST/AVWAP)`**.
+2. **Right Panel (`1D` — `Mag 7 #3 - BB RSI Regime (v6)`):** Use this as your second confirmation before acting.
+   - Look for pullback entries that agree with the Left Panel rather than chasing extended candles.
+   - If the Left Panel says **BUY** and the Right Panel confirms a healthy pullback/trend, the setup is higher conviction. If they disagree, wait or reduce size.
+3. **30-Second Daily Routine:**
+   - Click through the 7 stocks in **`Mag 7 Tech`** (`AAPL`, `MSFT`, `NVDA`, `GOOG`, `AMZN`, `META`, `TSLA`) in the right sidebar — both panes stay synced.
+
 ---
 
 ## Project Structure
