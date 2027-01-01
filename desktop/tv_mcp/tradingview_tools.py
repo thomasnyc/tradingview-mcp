@@ -948,7 +948,7 @@ class TradingViewTools:
     def tv_watchlist_report(self, args: dict[str, Any]) -> dict[str, Any]:
         target_id = args.get("target_id")
         raw_wl = args.get("watchlists")
-        wl_names = [str(w) for w in raw_wl] if isinstance(raw_wl, list) and raw_wl else ["Mag 7 Tech", "Tech"]
+        wl_names = [str(w) for w in raw_wl] if isinstance(raw_wl, list) and raw_wl else ["Mag 7 Tech"]
 
         raw_syms = args.get("symbols")
         if isinstance(raw_syms, list) and raw_syms:
@@ -980,6 +980,8 @@ class TradingViewTools:
             part = self.cdp.evaluate_js(expr, target_id=target_id)
             if isinstance(part, list):
                 stocks.extend(part)
+
+        stocks.sort(key=lambda s: (1 if "error" in s else 0, -(s.get("score") if isinstance(s.get("score"), (int, float)) else -99), -(s.get("rsi_14") if isinstance(s.get("rsi_14"), (int, float)) else 0)))
 
         buy_count = sum(
             1

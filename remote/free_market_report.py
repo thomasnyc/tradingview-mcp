@@ -341,6 +341,14 @@ def analyze_symbol(
 
 
 def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime, interval: str) -> str:
+    stocks = sorted(
+        stocks,
+        key=lambda s: (
+            1 if "error" in s else 0,
+            -(s.get("score") if isinstance(s.get("score"), (int, float)) else -99),
+            -(s.get("rsi_14") if isinstance(s.get("rsi_14"), (int, float)) else 0),
+        ),
+    )
     valid = [s for s in stocks if "error" not in s]
     buys = sum(1 for s in valid if s.get("score", 0) >= 2 and "BUY" in str(s.get("advice", "")))
     sells = sum(1 for s in valid if s.get("score", 0) <= -1)

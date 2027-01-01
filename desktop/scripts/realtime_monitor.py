@@ -65,7 +65,7 @@ def main() -> None:
     parser.add_argument("--confirm-scans", type=int, default=2, help="Consecutive scans required to confirm a flip (default: 2)")
     parser.add_argument("--cooldown-min", type=int, default=30, help="Per-ticker alert cooldown in minutes (default: 30)")
     parser.add_argument("--notify-all", action="store_true", help="Notify on Hold/Risk shifts too, not just Buy/Sell")
-    parser.add_argument("--watchlists", nargs="+", default=["Mag 7 Tech", "Tech"], help="Watchlists to scan")
+    parser.add_argument("--watchlists", nargs="+", default=["Mag 7 Tech"], help="Watchlists to scan")
     parser.add_argument("--once", action="store_true", help="Run a single scan and exit")
     args = parser.parse_args()
 

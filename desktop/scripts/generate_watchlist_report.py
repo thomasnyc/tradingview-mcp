@@ -15,7 +15,7 @@ from tv_mcp.tradingview_tools import TradingViewTools  # noqa: E402
 
 
 def main() -> None:
-    watchlists = sys.argv[1:] if len(sys.argv) > 1 else ["Mag 7 Tech", "Tech"]
+    watchlists = sys.argv[1:] if len(sys.argv) > 1 else ["Mag 7 Tech"]
     cdp = CDPClient(timeout=60)
     tools = TradingViewTools(cdp_client=cdp)
 
