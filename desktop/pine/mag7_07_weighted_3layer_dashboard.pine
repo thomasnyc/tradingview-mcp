@@ -1,0 +1,172 @@
+//@version=6
+indicator("Mag 7 Weighted 3-Layer Dashboard (v6)", shorttitle="Mag7 3L Dash", overlay=true, max_labels_count=200)
+
+// ============================================================================
+// Inputs
+// ============================================================================
+i_benchSym    = input.symbol("NASDAQ:QQQ", "Benchmark (RS vs QQQ)")
+i_emaFast     = input.int(50, "EMA Fast", minval=5)
+i_emaSlow     = input.int(200, "EMA Slow", minval=20)
+i_avwapLen    = input.int(20, "Anchored VWAP Lookback (Swing Low)", minval=5)
+i_stFactor    = input.float(3.0, "Supertrend Factor", step=0.1)
+i_stLen       = input.int(10, "Supertrend ATR Length", minval=1)
+i_atrLen      = input.int(14, "ATR Length", minval=1)
+i_buyThresh   = input.int(60, "BUY Threshold (%)", minval=20, maxval=100)
+i_strongThr   = input.int(80, "STRONG Threshold (%)", minval=40, maxval=100)
+i_showTable   = input.bool(true, "Show Top-Right Dashboard Table")
+
+// ============================================================================
+// Core Indicators
+// ============================================================================
+ema50  = ta.ema(close, i_emaFast)
+ema200 = ta.ema(close, i_emaSlow)
+rsi    = ta.rsi(close, 14)
+rsiLow5 = ta.lowest(rsi, 5)
+atr    = ta.atr(i_atrLen)
+volAvg = ta.sma(volume, 20)
+volRatio = volAvg > 0 ? volume / volAvg : 1.0
+
+[macdLine, macdSig, macdHist] = ta.macd(close, 12, 26, 9)
+[stVal, stDir] = ta.supertrend(i_stFactor, i_stLen) // stDir < 0 = bullish
+
+[bbBasis, bbUpper, bbLower] = ta.bb(close, 20, 2.0)
+kcUpper = bbBasis + 1.5 * atr
+kcLower = bbBasis - 1.5 * atr
+inSqueeze = bbUpper <= kcUpper and bbLower >= kcLower
+
+// Rolling 20-bar Swing-Low Anchored VWAP
+lowOff = ta.lowestbars(low, i_avwapLen)
+anchorLen = math.max(1, -lowOff + 1)
+float pvSum = 0.0
+float vSum  = 0.0
+for k = 0 to anchorLen - 1
+    tp = (high[k] + low[k] + close[k]) / 3.0
+    pvSum += tp * volume[k]
+    vSum  += volume[k]
+avwap = vSum > 0 ? pvSum / vSum : close
+
+// Relative Strength vs QQQ (20-bar return spread)
+qqqClose = request.security(i_benchSym, timeframe.period, close, lookahead=barmerge.lookahead_off)
+symRet20 = close[20] > 0 ? (close - close[20]) / close[20] * 100.0 : 0.0
+qqqRet20 = qqqClose[20] > 0 ? (qqqClose - qqqClose[20]) / qqqClose[20] * 100.0 : 0.0
+rsDiff   = symRet20 - qqqRet20
+
+// ============================================================================
+// Layer 1: 6-Engine Weighted Score (-100% to +100%)
+// Weights: AVWAP+Vol 25% | ST+MACD 25% | RS QQQ 15% | BB+RSI 15% | Squeeze 10% | EMA 10%
+// ============================================================================
+s1 = (close > ema200 and ema50 > ema200 and (rsiLow5 <= 45.0 or rsi > 50.0)) ? 1 :
+     (close < ema200 and rsi < 48.0) ? -1 : 0
+
+s2 = (close > ema200 and stDir < 0 and rsi > 50.0 and macdHist > 0) ? 1 :
+     (stDir > 0 and (close < ema200 or (rsi < 48.0 and macdHist < 0))) ? -1 : 0
+
+s3 = (close > ema200 and ((close > bbBasis and rsi > 52.0) or (low <= bbLower and close > bbLower and rsi <= 42.0))) ? 1 :
+     (close < bbBasis and rsi < 46.0 and (close < ema200 or close < bbLower or volume > volAvg)) ? -1 : 0
+
+s4 = (close > avwap and (close > ema200 or volRatio >= 1.0)) ? 1 :
+     (close < avwap and volRatio >= 1.0) ? -1 : 0
+
+s5 = rsDiff >= 1.0 ? 1 : rsDiff <= -1.0 ? -1 : 0
+
+s6 = (inSqueeze and close > bbBasis and close > ema200) ? 1 :
+     (inSqueeze and close < bbBasis and close < ema200) ? -1 : 0
+
+wScore = s4 * 25 + s2 * 25 + s5 * 15 + s3 * 15 + s6 * 10 + s1 * 10
+
+// ============================================================================
+// Signals (State-Latched to Reduce Noise)
+// ============================================================================
+var int sigState = 0
+bool buyTrig  = wScore >= i_buyThresh and sigState <= 0
+bool sellTrig = wScore <= -i_buyThresh and sigState >= 0
+
+if buyTrig
+    sigState := 1
+else if sellTrig
+    sigState := -1
+
+bool strongBuy  = buyTrig and wScore >= i_strongThr
+bool strongSell = sellTrig and wScore <= -i_strongThr
+
+if buyTrig
+    lblTxt = strongBuy ? "STRONG BUY\n+" + str.tostring(wScore) + "%" : "BUY\n+" + str.tostring(wScore) + "%"
+    label.new(bar_index, low - atr * 0.4, lblTxt, style=label.style_label_up, color=strongBuy ? color.new(color.lime, 0) : color.new(color.green, 15), textcolor=color.black, size=size.small)
+
+if sellTrig
+    lblTxt = strongSell ? "STRONG SELL\n" + str.tostring(wScore) + "%" : "SELL\n" + str.tostring(wScore) + "%"
+    label.new(bar_index, high + atr * 0.4, lblTxt, style=label.style_label_down, color=strongSell ? color.new(color.red, 0) : color.new(color.orange, 10), textcolor=color.white, size=size.small)
+
+// ============================================================================
+// Layer 3: Profit Targets, Prevent Loss Stop & Trailing Exit
+// ============================================================================
+tp1       = close + 1.5 * atr
+tp2       = close + 3.0 * atr
+stopLoss  = math.max(0.0, close - 2.5 * atr)
+trailCand = math.max(stVal, avwap)
+trailExit = trailCand < close ? trailCand : math.max(0.0, close - 2.0 * atr)
+
+// ============================================================================
+// Clean Single-Chart Plots
+// ============================================================================
+plot(ema50, "EMA 50", color=color.new(color.blue, 30), linewidth=1)
+plot(ema200, "EMA 200", color=color.new(color.gray, 35), linewidth=1)
+plot(avwap, "Anchored VWAP (20L)", color=color.new(color.orange, 10), linewidth=2)
+plot(stDir < 0 ? stVal : na, "Supertrend Bull", color=color.new(color.teal, 0), style=plot.style_linebr, linewidth=2)
+plot(stDir > 0 ? stVal : na, "Supertrend Bear", color=color.new(color.red, 0), style=plot.style_linebr, linewidth=2)
+
+// ============================================================================
+// Compact Top-Right Dashboard Table
+// ============================================================================
+f_tag(int v) =>
+    v == 1 ? "BULL" : v == -1 ? "BEAR" : "WAIT"
+
+f_col(int v) =>
+    v == 1 ? color.new(color.green, 20) : v == -1 ? color.new(color.red, 20) : color.new(color.gray, 40)
+
+var table dash = table.new(position.top_right, 2, 11, bgcolor=color.new(color.black, 20), border_width=1, border_color=color.new(color.gray, 60))
+
+if i_showTable and barstate.islast
+    adviceTxt = wScore >= i_strongThr ? "STRONG BUY" : wScore >= i_buyThresh ? "BUY" : wScore >= 20 ? "HOLD / DIPS" : wScore <= -i_strongThr ? "STRONG SELL" : wScore <= -i_buyThresh ? "SELL" : wScore <= -20 ? "CAUTION" : "HOLD"
+    advCol    = wScore >= i_buyThresh ? color.new(color.green, 10) : wScore <= -i_buyThresh ? color.new(color.red, 10) : color.new(color.gray, 30)
+
+    table.cell(dash, 0, 0, "Mag 7 3-Layer Score", text_color=color.white, text_size=size.small)
+    table.cell(dash, 1, 0, adviceTxt + " (" + (wScore >= 0 ? "+" : "") + str.tostring(wScore) + "%)", bgcolor=advCol, text_color=color.white, text_size=size.small)
+
+    table.cell(dash, 0, 1, "AVWAP + Vol (25%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 1, f_tag(s4) + " | " + str.tostring(volRatio, "#.##") + "x", bgcolor=f_col(s4), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 2, "Supertrend+MACD (25%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 2, f_tag(s2), bgcolor=f_col(s2), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 3, "RS vs QQQ (15%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 3, f_tag(s5) + " (" + (rsDiff >= 0 ? "+" : "") + str.tostring(rsDiff, "#.#") + "%)", bgcolor=f_col(s5), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 4, "BB + RSI (15%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 4, f_tag(s3) + " | RSI " + str.tostring(rsi, "#.#"), bgcolor=f_col(s3), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 5, "Squeeze/VCP (10%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 5, f_tag(s6) + (inSqueeze ? " (SQZ)" : ""), bgcolor=f_col(s6), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 6, "EMA Pullback (10%)", text_color=color.silver, text_size=size.tiny)
+    table.cell(dash, 1, 6, f_tag(s1), bgcolor=f_col(s1), text_color=color.white, text_size=size.tiny)
+
+    table.cell(dash, 0, 7, "TP1 (1.5x ATR)", text_color=color.lime, text_size=size.tiny)
+    table.cell(dash, 1, 7, "$" + str.tostring(tp1, "#.##"), text_color=color.lime, text_size=size.tiny)
+
+    table.cell(dash, 0, 8, "TP2 (3.0x ATR)", text_color=color.lime, text_size=size.tiny)
+    table.cell(dash, 1, 8, "$" + str.tostring(tp2, "#.##"), text_color=color.lime, text_size=size.tiny)
+
+    table.cell(dash, 0, 9, "Stop (2.5x ATR)", text_color=color.red, text_size=size.tiny)
+    table.cell(dash, 1, 9, "$" + str.tostring(stopLoss, "#.##"), text_color=color.red, text_size=size.tiny)
+
+    table.cell(dash, 0, 10, "Trail Exit (ST/AVWAP)", text_color=color.aqua, text_size=size.tiny)
+    table.cell(dash, 1, 10, "$" + str.tostring(trailExit, "#.##"), text_color=color.aqua, text_size=size.tiny)
+
+// ============================================================================
+// Alerts
+// ============================================================================
+alertcondition(strongBuy,  "Strong Buy (3-Layer)",  "{{ticker}} STRONG BUY triggered on Mag 7 Weighted 3-Layer Dashboard")
+alertcondition(buyTrig,    "Buy (3-Layer)",         "{{ticker}} BUY triggered on Mag 7 Weighted 3-Layer Dashboard")
+alertcondition(sellTrig,   "Sell (3-Layer)",        "{{ticker}} SELL triggered on Mag 7 Weighted 3-Layer Dashboard")
+alertcondition(strongSell, "Strong Sell (3-Layer)", "{{ticker}} STRONG SELL triggered on Mag 7 Weighted 3-Layer Dashboard")
