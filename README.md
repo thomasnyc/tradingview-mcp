@@ -1,6 +1,6 @@
 # TradingView Desktop MCP Server & Magnificent 7 Strategy Suite
 
-A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches the **Mag 7 Tech** watchlist, evaluates a **4-engine weighted consensus strategy (`30%` AVWAP+Vol · `30%` Supertrend+MACD · `20%` BB+RSI · `20%` EMA Pullback)**, and generates clear **Buy / Hold / Sell, Signal Timestamp, Take Profit / Stop Loss & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
+A **zero-dependency Python 3.12 MCP server** and **cloud stock-report suite** that watches the **Mag 7 Tech** watchlist, evaluates a **3-layer weighted consensus architecture** (**Entry:** `25%` AVWAP+Vol · `25%` Supertrend+MACD · `15%` RS vs QQQ · `15%` BB+RSI · `10%` Squeeze/VCP · `10%` EMA Pullback; **Risk Gate:** Earnings proximity; **Exit:** Trailing Supertrend/AVWAP exit after TP1), and generates clear **Buy / Hold / Sell, Signal Timestamp, Take Profit / Stop Loss & Risk Level** reports 4 times a day (**9am, 12pm, 4pm, 9pm ET**).
 
 ---
 

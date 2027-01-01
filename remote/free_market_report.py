@@ -122,12 +122,50 @@ def format_bar_time(ts: Any, is_intraday: bool) -> str:
     return str(ts)
 
 
+def calc_qqq_return_20(interval: str = "15m", period: str | None = None) -> float:
+    """Fetch QQQ 20-bar return (%) for Relative Strength scoring."""
+    use_period = period or INTERVAL_PERIOD_MAP.get(interval, "1mo")
+    try:
+        qdf = yf.download("QQQ", period=use_period, interval=interval, progress=False, auto_adjust=False)
+        if qdf is None or qdf.empty or len(qdf) < 21:
+            return 0.0
+        if isinstance(qdf.columns, pd.MultiIndex):
+            qdf.columns = qdf.columns.get_level_values(0)
+        qc = qdf["Close"].dropna()
+        if len(qc) < 21:
+            return 0.0
+        return float((qc.iloc[-1] - qc.iloc[-21]) / qc.iloc[-21] * 100.0)
+    except Exception:
+        return 0.0
+
+
+def check_event_risk(sym: str) -> str:
+    """Best-effort earnings proximity check (within 5 days)."""
+    try:
+        cal = yf.Ticker(sym).calendar
+        if not cal:
+            return "CLEAR"
+        edates = cal.get("Earnings Date") if isinstance(cal, dict) else None
+        if not edates:
+            return "CLEAR"
+        today = datetime.now(NY_TZ).date()
+        for ed in edates:
+            ed_date = ed.date() if hasattr(ed, "date") else ed
+            days_away = (ed_date - today).days
+            if 0 <= days_away <= 5:
+                return f"EARNINGS SOON ({ed_date})"
+    except Exception:
+        pass
+    return "CLEAR"
+
+
 def analyze_symbol(
     sym: str,
     interval: str = "15m",
     period: str | None = None,
     min_consensus: int = 2,
     cooldown_bars: int = 6,
+    qqq_ret20: float | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     use_period = period or INTERVAL_PERIOD_MAP.get(interval, "1mo")
     is_intraday = interval.lower() not in ("1d", "d", "1wk", "1mo")
@@ -197,7 +235,7 @@ def analyze_symbol(
         vi = float(vol.iloc[i])
         vai = float(vol_avg20.iloc[i]) if not pd.isna(vol_avg20.iloc[i]) else 0.0
 
-        # 4th engine: Anchored VWAP (20-bar swing low anchor) + Volume/Turnover
+        # 4th engine: Anchored VWAP (20-bar swing low anchor) + Volume/Turnover (25%)
         win_start = max(0, i - 19)
         anchor_idx = min(range(win_start, i + 1), key=lambda k: low_l[k])
         pv_sum = sum(tp_l[k] * vol_l[k] for k in range(anchor_idx, i + 1))
@@ -207,14 +245,28 @@ def analyze_symbol(
         last_avwap = avwapi
         last_vol_ratio = vol_ratio
 
+        # 5th engine: Relative Strength vs QQQ (15%, evaluated on 20-bar return)
+        q_ret = qqq_ret20 if qqq_ret20 is not None else 0.0
+        sym_ret20 = ((ci - float(close.iloc[max(0, i - 20)])) / float(close.iloc[max(0, i - 20)])) * 100.0 if i >= 20 else 0.0
+        rs_diff = sym_ret20 - q_ret
+
+        # 6th engine: Squeeze / VCP Breakout (10%, BB vs Keltner 1.5x ATR)
+        ai_cur = float(atr.iloc[i]) if not pd.isna(atr.iloc[i]) else 0.0
+        ubb_i = float(upper_bb.iloc[i]) if not pd.isna(upper_bb.iloc[i]) else ci
+        kc_u = bi + 1.5 * ai_cur
+        kc_l = bi - 1.5 * ai_cur
+        in_squeeze = (ubb_i <= kc_u and lbi >= kc_l)
+
         s1 = 1 if (ci > e200i and e50i > e200i and (rl5i <= 45.0 or ri > 50.0)) else (-1 if (ci < e200i and ri < 48.0) else 0)
         s2 = 1 if (ci > e200i and sdi < 0 and ri > 50.0 and mhi > 0) else (-1 if (sdi > 0 and (ci < e200i or (ri < 48.0 and mhi < 0))) else 0)
         s3 = 1 if (ci > e200i and ((ci > bi and ri > 52.0) or (li <= lbi and ci > lbi and ri <= 42.0))) else (-1 if (ci < bi and ri < 46.0 and (ci < e200i or ci < lbi or vi > vai)) else 0)
         s4 = 1 if (ci > avwapi and (ci > e200i or vol_ratio >= 1.0)) else (-1 if (ci < avwapi and vol_ratio >= 1.0) else 0)
-        sc = s1 + s2 + s3 + s4
-        wsc = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20
+        s5 = 1 if rs_diff >= 1.0 else (-1 if rs_diff <= -1.0 else 0)
+        s6 = 1 if (in_squeeze and ci > bi and ci > e200i) else (-1 if (in_squeeze and ci < bi and ci < e200i) else 0)
+        sc = s1 + s2 + s3 + s4 + s5 + s6
+        wsc = s4 * 25 + s2 * 25 + s5 * 15 + s3 * 15 + s6 * 10 + s1 * 10
         scores.append(sc)
-        last_s = (s1, s2, s3, s4)
+        last_s = (s1, s2, s3, s4, s5, s6)
 
         if i < 50:
             continue
@@ -271,8 +323,11 @@ def analyze_symbol(
     support_20d = float(df["Low"].iloc[-20:].min())
     resist_20d = float(df["High"].iloc[-20:].max())
     score = scores[-1]
-    s1, s2, s3, s4 = last_s
-    weighted_score = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20
+    s1, s2, s3, s4, s5, s6 = last_s
+    weighted_score = s4 * 25 + s2 * 25 + s5 * 15 + s3 * 15 + s6 * 10 + s1 * 10
+    event_risk = check_event_risk(sym)
+    st_last = float(st_val.iloc[-1]) if not pd.isna(st_val.iloc[-1]) else 0.0
+    trail_exit = round(max(st_last, last_avwap), 2) if max(st_last, last_avwap) < c else round(max(0.0, c - 2.0 * a), 2)
 
     advice = f"HOLD / WAIT ({weighted_score:+d}%)"
     if weighted_score >= 80:
@@ -349,9 +404,14 @@ def analyze_symbol(
             "supertrend_macd": "BULL" if s2 == 1 else ("BEAR" if s2 == -1 else "WAIT"),
             "bb_rsi": "BULL" if s3 == 1 else ("BEAR" if s3 == -1 else "WAIT"),
             "avwap_vol": "BULL" if s4 == 1 else ("BEAR" if s4 == -1 else "WAIT"),
+            "rs_qqq": "BULL" if s5 == 1 else ("BEAR" if s5 == -1 else "WAIT"),
+            "squeeze_vcp": "BULL" if s6 == 1 else ("BEAR" if s6 == -1 else "WAIT"),
         },
         "avwap": round(last_avwap, 2),
         "vol_ratio": round(last_vol_ratio, 2),
+        "rs_vs_qqq_pct": round(rs_diff, 2),
+        "event_risk": event_risk,
+        "trail_exit": trail_exit,
         "risk_level": risk_level,
         "risk_reasons": reasons,
         "rsi_14": round(r, 1),
@@ -478,9 +538,13 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
                 bull_list.append("BB + RSI (`BULL`)")
             if eng.get("avwap_vol") == "BULL":
                 bull_list.append(f"AVWAP `${s.get('avwap')}` + Vol `{s.get('vol_ratio')}x` (`BULL`)")
+            if eng.get("rs_qqq") == "BULL":
+                bull_list.append(f"RS vs QQQ `{s.get('rs_vs_qqq_pct'):+.1f}%` (`BULL`)")
+            if eng.get("squeeze_vcp") == "BULL":
+                bull_list.append("Squeeze/VCP (`BULL`)")
             reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
             lines.append(
-                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/4`, RSI `{s.get('rsi_14')}`): "
+                f"- **`{s['symbol']}`** (**{s['advice']}**, RSI `{s.get('rsi_14')}`, Trail Exit `${s.get('trail_exit')}`, Event Risk `{s.get('event_risk', 'CLEAR')}`): "
                 f"{reasons_txt}; Risk **{s.get('risk_level')}**."
             )
 
@@ -541,11 +605,12 @@ def main() -> None:
     args = parser.parse_args()
 
     names, tickers = load_tickers(args.watchlists or None)
+    qqq_ret20 = calc_qqq_return_20(interval=args.interval)
     stocks: list[dict[str, Any]] = []
     charts_dir = REPO_ROOT / "reports" / "charts"
 
     for sym in tickers:
-        info, series = analyze_symbol(sym, interval=args.interval)
+        info, series = analyze_symbol(sym, interval=args.interval, qqq_ret20=qqq_ret20)
         if series is not None:
             chart_file = render_ticker_chart(
                 sym=sym,

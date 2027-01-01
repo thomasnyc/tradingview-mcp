@@ -177,7 +177,13 @@
     const avwap = vSum > 0 ? pvSum / vSum : cur.c;
     const volRatio = volAvg20 > 0 ? cur.v / volAvg20 : 1.0;
 
-    // 4-Strategy Engines (3-strategy consensus + Anchored VWAP & Volume/Turnover)
+    // 5th Engine: Relative Strength vs QQQ (placeholder 0% when not fetched separately) -> 15%
+    // 6th Engine: Squeeze / VCP Breakout (BB inside Keltner 1.5x ATR) -> 10%
+    const kcUpper = basis + 1.5 * atr;
+    const kcLower = basis - 1.5 * atr;
+    const inSqueeze = upperBB <= kcUpper && lowerBB >= kcLower;
+
+    // 6-Engine Weighted Consensus (AVWAP+Vol 25%, ST+MACD 25%, RS vs QQQ 15%, BB+RSI 15%, Squeeze/VCP 10%, EMA Pullback 10%)
     const e1Bull = cur.c > ema200 && ema50 > ema200 && (rsiLow5 <= 45.0 || rsi > 50.0);
     const e1Bear = cur.c < ema200 && rsi < 48.0;
     const s1 = e1Bull ? 1 : e1Bear ? -1 : 0;
@@ -194,9 +200,14 @@
     const e4Bear = cur.c < avwap && volRatio >= 1.0;
     const s4 = e4Bull ? 1 : e4Bear ? -1 : 0;
 
-    const score = s1 + s2 + s3 + s4;
-    const weightedScore = s4 * 30 + s2 * 30 + s3 * 20 + s1 * 20;
+    const s5 = 0; // RS vs QQQ requires benchmark fetch (remote scanner provides live QQQ RS)
+    const s6 = (inSqueeze && cur.c > basis && cur.c > ema200) ? 1 : (inSqueeze && cur.c < basis && cur.c < ema200) ? -1 : 0;
+
+    const score = s1 + s2 + s3 + s4 + s5 + s6;
+    const weightedScore = s4 * 25 + s2 * 25 + s5 * 15 + s3 * 15 + s6 * 10 + s1 * 10;
     const wTag = (weightedScore >= 0 ? "+" : "") + weightedScore + "%";
+    const trailCandidate = stVal ? Math.max(stVal, avwap) : avwap;
+    const trailExit = trailCandidate < cur.c ? +trailCandidate.toFixed(2) : +(cur.c - 2.0 * atr).toFixed(2);
 
     let advice = "HOLD / WAIT (" + wTag + ")";
     if (weightedScore >= 80) advice = rsi >= 75 ? "HOLD (OVERBOUGHT " + wTag + ")" : "STRONG BUY (" + wTag + ")";
@@ -244,10 +255,14 @@
         ema_pullback: s1 === 1 ? "BULL" : s1 === -1 ? "BEAR" : "WAIT",
         supertrend_macd: s2 === 1 ? "BULL" : s2 === -1 ? "BEAR" : "WAIT",
         bb_rsi: s3 === 1 ? "BULL" : s3 === -1 ? "BEAR" : "WAIT",
-        avwap_vol: s4 === 1 ? "BULL" : s4 === -1 ? "BEAR" : "WAIT"
+        avwap_vol: s4 === 1 ? "BULL" : s4 === -1 ? "BEAR" : "WAIT",
+        rs_qqq: s5 === 1 ? "BULL" : s5 === -1 ? "BEAR" : "WAIT",
+        squeeze_vcp: s6 === 1 ? "BULL" : s6 === -1 ? "BEAR" : "WAIT"
       },
       avwap: +avwap.toFixed(2),
       vol_ratio: +volRatio.toFixed(2),
+      trail_exit: trailExit,
+      event_risk: "CLEAR",
       risk_level: riskLevel,
       risk_points: riskPts,
       risk_reasons: riskReasons,

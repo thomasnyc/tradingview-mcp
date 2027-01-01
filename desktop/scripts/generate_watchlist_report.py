@@ -87,9 +87,13 @@ def main() -> None:
                 bull_list.append("BB + RSI (`BULL`)")
             if eng.get("avwap_vol") == "BULL":
                 bull_list.append(f"AVWAP `${s.get('avwap')}` + Vol `{s.get('vol_ratio')}x` (`BULL`)")
+            if eng.get("rs_qqq") == "BULL":
+                bull_list.append("RS vs QQQ (`BULL`)")
+            if eng.get("squeeze_vcp") == "BULL":
+                bull_list.append("Squeeze/VCP (`BULL`)")
             reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
             buy_section.append(
-                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/4`, RSI `{s.get('rsi_14')}`): "
+                f"- **`{s['symbol']}`** (**{s['advice']}**, RSI `{s.get('rsi_14')}`, Trail Exit `${s.get('trail_exit')}`, Event Risk `{s.get('event_risk', 'CLEAR')}`): "
                 f"{reasons_txt}; Risk **{s.get('risk_level')}**."
             )
 
