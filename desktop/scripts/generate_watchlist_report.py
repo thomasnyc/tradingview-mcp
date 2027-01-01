@@ -42,16 +42,64 @@ def main() -> None:
             f"{s_sum['high_or_extreme_risk']} High/Extreme Risk"
         ),
         "",
-        "| Ticker | Price | Day % | Advice (Consensus) | Risk Level | ATR% | RSI(14) | vs EMA200 | Suggested Stop | 20D Support / Resist |",
-        "| --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |",
+        "| Signal Time | Ticker | Price | Day % | Advice (Consensus) | Risk Level | ATR% | RSI(14) | vs EMA200 | Suggested Stop | 20D Support / Resist |",
+        "| --- | --- | ---: | ---: | --- | --- | ---: | ---: | ---: | ---: | --- |",
     ]
+
+    buy_stocks = [
+        s
+        for s in report["stocks"]
+        if "error" not in s and isinstance(s.get("score"), (int, float)) and s["score"] >= 2 and "BUY" in str(s.get("advice", ""))
+    ]
+    buy_section = [
+        "## Buy Signals — Take Profit & Prevent Loss Plan",
+        "",
+        "| Signal Time | Ticker | Entry Price | Advice | Take Profit 1 (1.5x ATR) | Take Profit 2 (3.0x ATR) | Prevent Loss / Stop (2.5x ATR) | R:R (to TP2) |",
+        "| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |",
+    ]
+    if buy_stocks:
+        for s in buy_stocks:
+            price = float(s["price"])
+            atr_val = price * (float(s["atr_pct"]) / 100.0)
+            stop_loss = float(s["suggested_atr_stop"])
+            tp1 = round(price + 1.5 * atr_val, 2)
+            tp2 = round(price + 3.0 * atr_val, 2)
+            risk = max(price - stop_loss, 0.01)
+            rr_tp2 = round((tp2 - price) / risk, 2)
+            sig_time = s.get("signal_time") or now.strftime("%Y-%m-%d")
+            buy_section.append(
+                f"| `{sig_time}` | **`{s['symbol']}`** | ${price:.2f} | **{s['advice']}** | "
+                f"${tp1:.2f} | ${tp2:.2f} | ${stop_loss:.2f} | 1 : {rr_tp2} |"
+            )
+    else:
+        buy_section.append("| — | — | — | No active BUY/STRONG BUY signals | — | — | — | — |")
+
+    if buy_stocks:
+        buy_section.extend(["", "### Why These Buy Signals Triggered", ""])
+        for s in buy_stocks:
+            eng = s.get("engines") or {}
+            bull_list = []
+            if eng.get("ema_pullback") == "BULL":
+                bull_list.append("EMA Pullback (`BULL`)")
+            if eng.get("supertrend_macd") == "BULL":
+                bull_list.append("Supertrend + MACD (`BULL`)")
+            if eng.get("bb_rsi") == "BULL":
+                bull_list.append("BB + RSI (`BULL`)")
+            reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
+            buy_section.append(
+                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/3`, RSI `{s.get('rsi_14')}`): "
+                f"{reasons_txt}; Risk **{s.get('risk_level')}**."
+            )
+
+    lines = lines[:-3] + ["", *buy_section, "", *lines[-3:]]
 
     for s in report["stocks"]:
         if "error" in s:
-            lines.append(f"| `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — | — | — |")
+            lines.append(f"| — | `{s['symbol']}` | — | — | Error: {s['error']} | — | — | — | — | — | — |")
             continue
+        sig_time = s.get("signal_time") or now.strftime("%Y-%m-%d")
         lines.append(
-            f"| `{s['symbol']}` | ${s['price']} | {s['change_pct']:+.2f}% | "
+            f"| `{sig_time}` | `{s['symbol']}` | ${s['price']} | {s['change_pct']:+.2f}% | "
             f"**{s['advice']}** | **{s['risk_level']}** | {s['atr_pct']}% | "
             f"{s['rsi_14']} | {s['dist_ema200_pct']:+.1f}% | ${s['suggested_atr_stop']} | "
             f"${s['support_20d']} / ${s['resistance_20d']} |"

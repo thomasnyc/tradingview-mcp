@@ -203,6 +203,12 @@ def analyze_symbol(
         if sc >= min_consensus and signal_state <= 0 and (i - last_buy_i >= cooldown_bars):
             signal_state = 1
             last_buy_i = i
+            ai = float(atr.iloc[i]) if not pd.isna(atr.iloc[i]) else 0.0
+            sig_stop = max(0.0, round(ci - 2.5 * ai, 2))
+            sig_tp1 = round(ci + 1.5 * ai, 2)
+            sig_tp2 = round(ci + 3.0 * ai, 2)
+            sig_risk = max(ci - sig_stop, 0.01)
+            sig_rr = round((sig_tp2 - ci) / sig_risk, 2)
             signals.append(
                 {
                     "bar_idx": i,
@@ -212,6 +218,10 @@ def analyze_symbol(
                     "score": sc,
                     "price": round(ci, 2),
                     "rsi": round(ri, 1),
+                    "take_profit_1": sig_tp1,
+                    "take_profit_2": sig_tp2,
+                    "stop_loss": sig_stop,
+                    "rr_tp2": sig_rr,
                     "time_str": format_bar_time(df.index[i], is_intraday),
                 }
             )
@@ -383,6 +393,33 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
     else:
         lines.append("| — | — | No recent BUY/SELL flips | — | — | — |")
 
+    # Collect all recent BUY signals with TP/SL across all stocks, newest first
+    buy_events: list[dict[str, Any]] = []
+    for s in valid:
+        for ev in s.get("recent_signals", []):
+            if ev.get("type") == "BUY":
+                buy_events.append(ev)
+    buy_events.sort(key=lambda e: e["time_str"], reverse=True)
+
+    lines.extend(
+        [
+            "",
+            "## Buy Signals — Take Profit & Prevent Loss Plan",
+            "",
+            "| Time (ET) | Ticker | Signal | Entry Price | Take Profit 1 (1.5x ATR) | Take Profit 2 (3.0x ATR) | Prevent Loss / Stop (2.5x ATR) | R:R (to TP2) |",
+            "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    if buy_events:
+        for ev in buy_events:
+            lines.append(
+                f"| `{ev['time_str']}` | **`{ev['symbol']}`** | **{ev['strength']}** | "
+                f"${ev['price']} | ${ev['take_profit_1']} | ${ev['take_profit_2']} | "
+                f"${ev['stop_loss']} | 1 : {ev['rr_tp2']} |"
+            )
+    else:
+        lines.append("| — | — | No recent BUY signals | — | — | — | — | — |")
+
     lines.extend(
         [
             "",
@@ -401,6 +438,23 @@ def build_markdown(names: list[str], stocks: list[dict[str, Any]], now: datetime
             )
     else:
         lines.append("| — | — | No active BUY/STRONG BUY setups | — | — | — | — |")
+
+    if buy_stocks:
+        lines.extend(["", "### Why These Buy Signals Triggered", ""])
+        for s in buy_stocks:
+            eng = s.get("engines") or {}
+            bull_list = []
+            if eng.get("ema_pullback") == "BULL":
+                bull_list.append("EMA Pullback (`BULL`)")
+            if eng.get("supertrend_macd") == "BULL":
+                bull_list.append("Supertrend + MACD (`BULL`)")
+            if eng.get("bb_rsi") == "BULL":
+                bull_list.append("BB + RSI (`BULL`)")
+            reasons_txt = ", ".join(bull_list) if bull_list else "consensus score met"
+            lines.append(
+                f"- **`{s['symbol']}`** (**{s['advice']}**, `{s.get('score', 0):+d}/3`, RSI `{s.get('rsi_14')}`): "
+                f"{reasons_txt}; Risk **{s.get('risk_level')}**."
+            )
 
     lines.extend(
         [

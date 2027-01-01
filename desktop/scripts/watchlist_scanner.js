@@ -205,12 +205,19 @@
     else if (riskPts === 4) riskLevel = "HIGH";
     else if (riskPts >= 2) riskLevel = "MODERATE";
 
+    const fmtBarTime = (ts) => {
+      if (!ts) return "—";
+      const d = new Date(ts > 1e12 ? ts : ts * 1000);
+      return d.toISOString().slice(0, 10);
+    };
+
     results.push({
       symbol: sym,
       price: +cur.c.toFixed(2),
       change_pct: +chgPct.toFixed(2),
       advice,
       score,
+      signal_time: fmtBarTime(cur.t),
       engines: {
         ema_pullback: s1 === 1 ? "BULL" : s1 === -1 ? "BEAR" : "WAIT",
         supertrend_macd: s2 === 1 ? "BULL" : s2 === -1 ? "BEAR" : "WAIT",
