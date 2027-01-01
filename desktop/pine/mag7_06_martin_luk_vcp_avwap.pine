@@ -1,0 +1,92 @@
+//@version=6
+strategy("Mag 7 #5 - Martin Luk VCP AVWAP (v6)", overlay=true,
+     initial_capital=10000,
+     default_qty_type=strategy.percent_of_equity,
+     default_qty_value=25,
+     commission_type=strategy.commission.percent,
+     commission_value=0.05,
+     slippage=1,
+     pyramiding=0)
+
+// Inspired by @raymondbut_qp breakdown of Martin Luk (US Investing Championship):
+//   3 Chart Indicators: (1) 9/21/50 EMAs, (2) Anchored VWAP (swing low), (3) Volume/Turnover
+//   Execution: VCP tight pullback near short EMAs + LOD stop-loss + 9 EMA trailing exit.
+
+// --- Inputs ---
+i_startDate   = input.time(timestamp("01 Jan 2020 00:00 +0000"), "Backtest Start Date", group="Backtest Window")
+i_ema9Len     = input.int(9, "Fast EMA (Trail / Entry)", minval=2, group="1. EMAs (9 / 21 / 50)")
+i_ema21Len    = input.int(21, "Pullback EMA", minval=5, group="1. EMAs (9 / 21 / 50)")
+i_ema50Len    = input.int(50, "Trend Filter EMA", minval=10, group="1. EMAs (9 / 21 / 50)")
+i_anchorLen   = input.int(20, "AVWAP Swing-Low Lookback", minval=5, maxval=120, group="2. Anchored VWAP")
+i_volLen      = input.int(20, "Volume Average Length", minval=5, group="3. Volume / VCP Contraction")
+i_nearPct     = input.float(2.0, "Max Distance from 9/21 EMA (%)", minval=0.2, step=0.2, group="Entry Rules")
+i_maxStopPct  = input.float(2.5, "Max Initial Stop (%) [Minervini Rule]", minval=0.5, maxval=10.0, step=0.25, group="Risk Management")
+i_trailChoice = input.string("9 EMA", "Trailing Exit EMA", options=["9 EMA", "21 EMA"], group="Risk Management")
+
+// --- Top-Level Indicators (no CW10002 warnings) ---
+ema9   = ta.ema(close, i_ema9Len)
+ema21  = ta.ema(close, i_ema21Len)
+ema50  = ta.ema(close, i_ema50Len)
+volAvg = ta.sma(volume, i_volLen)
+atr14  = ta.atr(14)
+
+// Anchored VWAP resetting at each new N-bar swing low (institutional defense level)
+swingLowVal = ta.lowest(low, i_anchorLen)
+isNewAnchor = low == swingLowVal
+var float cumPV = 0.0
+var float cumV  = 0.0
+if isNewAnchor
+    cumPV := hlc3 * volume
+    cumV  := volume
+else
+    cumPV += hlc3 * volume
+    cumV  += volume
+avwap = cumV > 0 ? cumPV / cumV : close
+
+// VCP / tight pullback checks
+barRange     = high - low
+avgRange     = ta.sma(barRange, 10)
+tightBar     = barRange <= avgRange * 1.15
+volDry       = na(volAvg) or volume <= volAvg * 1.1
+leaderTrend  = ema9 > ema21 and ema21 > ema50 and close > ema50
+nearShortEma = (math.abs(low - ema9) / ema9 * 100.0 <= i_nearPct) or (math.abs(low - ema21) / ema21 * 100.0 <= i_nearPct)
+aboveAvwap   = close >= avwap
+bullClose    = close > open and close >= ema9
+
+// --- Confirmed Non-Repainting Signals ---
+inWindow   = time >= i_startDate
+strongBuy  = inWindow and barstate.isconfirmed and leaderTrend and nearShortEma and aboveAvwap and tightBar and volDry and bullClose and strategy.position_size == 0
+trailLine  = i_trailChoice == "9 EMA" ? ema9 : ema21
+trailExit  = inWindow and barstate.isconfirmed and strategy.position_size > 0 and close < trailLine
+
+// --- LOD Stop-Loss & Trailing Exit (signal-bar reset guarded) ---
+var float stopPrice = na
+
+if strongBuy
+    float lodStop = low * 0.999
+    float capStop = close * (1.0 - i_maxStopPct / 100.0)
+    stopPrice := math.max(lodStop, capStop)
+    string buyMsg = "STRONG BUY [Martin Luk #5 VCP+AVWAP] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick) + " | LOD Stop=" + str.tostring(stopPrice, format.mintick)
+    strategy.entry("Long", strategy.long, alert_message=buyMsg)
+    alert(buyMsg, alert.freq_once_per_bar_close)
+
+if strategy.position_size > 0
+    string exitMsg = "EXIT [Martin Luk #5 VCP+AVWAP] " + syminfo.ticker + " (" + timeframe.period + ") @ " + str.tostring(close, format.mintick)
+    strategy.exit("LOD Stop", "Long", stop=stopPrice, alert_message=exitMsg)
+    if trailExit
+        strategy.close("Long", comment=i_trailChoice + " Break", alert_message=exitMsg)
+        alert(exitMsg, alert.freq_once_per_bar_close)
+else if not strongBuy
+    stopPrice := na
+
+// --- Visuals (3 Core Indicators) ---
+plot(ema9,  "9 EMA",  color=color.new(#00e676, 0), linewidth=1)
+plot(ema21, "21 EMA", color=color.new(#ff9800, 0), linewidth=2)
+plot(ema50, "50 EMA", color=color.new(#2196f3, 0), linewidth=2)
+plot(avwap, "Anchored VWAP (Swing Low)", color=color.new(#ab47bc, 0), linewidth=2)
+plot(strategy.position_size > 0 ? stopPrice : na, "LOD Stop", color=color.new(#ef5350, 0), style=plot.style_linebr, linewidth=1)
+
+plotshape(strongBuy, title="VCP Buy", style=shape.labelup, location=location.belowbar,
+     color=color.new(#00c853, 0), textcolor=color.white, text="ML\nBUY", size=size.tiny)
+plotshape(trailExit, title="Trail Exit", style=shape.labeldown, location=location.abovebar,
+     color=color.new(#d50000, 0), textcolor=color.white, text="EXIT", size=size.tiny)
