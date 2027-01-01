@@ -93,6 +93,15 @@ flowchart LR
    ```
 5. **Connect to Antigravity:** Add the `mcpServers` block from *Cloning from Git & Registering in Antigravity* below (pointing `args` to `<YOUR_PATH>/desktop/server.py`), then reload Antigravity.
 
+### Updating TradingView Desktop (2-Panel Dashboard Setup)
+1. **Save the unified Pine Script v6 dashboard to My scripts:**
+   - Open **TradingView Desktop** → **Pine Editor** → paste [`desktop/pine/mag7_07_weighted_3layer_dashboard.pine`](./desktop/pine/mag7_07_weighted_3layer_dashboard.pine) → click **Save** (or ask Antigravity to save it via `tv_save_pine_script`).
+2. **Recommended 2-panel `1D` layout:**
+   - **Left Panel (`1D`):** **Indicators** → **Personal** → **My scripts** → **`Mag 7 Weighted 3-Layer Dashboard (v6)`** (shows weighted score `-100%..+100%`, `EMA 50/200`, Anchored VWAP, Supertrend, `BUY`/`SELL` labels, and the top-right 11-row table with `TP1`, `TP2`, `Stop`, and `Trail Exit`).
+   - **Right Panel (`1D`):** **`Mag 7 #3 - BB RSI Regime (v6)`** (for pullback confirmation; keep both panes synced to the **`Mag 7 Tech`** watchlist).
+3. **Syncing updates after pulling from Git:**
+   - Run `git pull`, reopen the updated `.pine` file in **Pine Editor**, click **Save** (or re-run `tv_save_pine_script` with explicit confirmation), and click **Save layout** in TradingView.
+
 ---
 
 ## Project Structure
@@ -107,12 +116,14 @@ tradingview-mcp/
 │   │   ├── cdp_client.py                     # Pure-Python HTTP + RFC 6455 WebSocket CDP client (127.0.0.1 only)
 │   │   ├── mcp_server.py                     # MCP protocol handler (2025-06-18, 2025-03-26, 2024-11-05)
 │   │   └── tradingview_tools.py              # 21 TradingView Desktop MCP tools
-│   ├── pine/                                 # 5 TradingView Pine Script v6 strategies & indicators
+│   ├── pine/                                 # 7 TradingView Pine Script v6 strategies & indicators
 │   │   ├── mag7_01_ema_pullback.pine
 │   │   ├── mag7_02_supertrend_confluence.pine
 │   │   ├── mag7_03_bb_rsi_regime.pine
 │   │   ├── mag7_04_triple_consensus_alerts.pine
-│   │   └── mag7_05_squeeze_adx_supertrend.pine
+│   │   ├── mag7_05_squeeze_adx_supertrend.pine
+│   │   ├── mag7_06_martin_luk_vcp_avwap.pine
+│   │   └── mag7_07_weighted_3layer_dashboard.pine
 │   ├── scripts/
 │   │   ├── watchlist_scanner.js              # Fast mainSeries().bars() 3-engine Buy/Sell & Risk scanner
 │   │   └── generate_watchlist_report.py      # Local CLI report generator -> reports/
